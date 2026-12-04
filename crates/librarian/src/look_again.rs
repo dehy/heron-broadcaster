@@ -47,6 +47,9 @@ pub async fn look_again(
     .await?;
     let mut report = LookAgainReport::default();
     for (track_id, title, artist, album) in due {
+        if crate::library_review::task_waiting(pool).await? {
+            break;
+        }
         let (Some(title), Some(artist)) = (
             title.filter(|t| !t.trim().is_empty()),
             artist.filter(|a| !a.trim().is_empty()),

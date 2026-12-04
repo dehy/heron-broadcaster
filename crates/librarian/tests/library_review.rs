@@ -178,6 +178,24 @@ async fn the_library_is_identified_then_looked_up_again() {
     let mock = Mock::start(state).await;
     let searcher = Identifier::new(mock.endpoints(), String::new(), 0.9).unwrap();
 
+    // A library task waits: the background pass gives way to it.
+    sqlx::query("INSERT INTO library_tasks (kind, params) VALUES ('organize_plan', '{}')")
+        .execute(pool)
+        .await
+        .unwrap();
+    let done = heron_librarian::library_review::identify_library(pool, None, &searcher, 10)
+        .await
+        .unwrap();
+    assert_eq!(done, 0);
+    let report = heron_librarian::look_again::look_again(pool, &searcher)
+        .await
+        .unwrap();
+    assert_eq!(report.looked_up, 0);
+    sqlx::query("DELETE FROM library_tasks")
+        .execute(pool)
+        .await
+        .unwrap();
+
     // Never identified, without a key: searched by its title and artist.
     let done = heron_librarian::library_review::identify_library(pool, None, &searcher, 10)
         .await

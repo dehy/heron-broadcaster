@@ -108,6 +108,9 @@ pub async fn identify_library(
     .await?;
     let mut done = 0;
     for (track_id, title, artist, album, duration_ms, chromaprint) in due {
+        if task_waiting(pool).await? {
+            break;
+        }
         let mut found = None;
         if let (Some(identifier), Some(print)) = (by_sound, chromaprint) {
             let file = FileToIdentify {
@@ -173,6 +176,15 @@ pub async fn identify_library(
         );
     }
     Ok(done)
+}
+
+/// Whether a library task waits: background lookups give way to it, as
+/// MusicBrainz may answer slowly or ask to slow down for minutes.
+pub(crate) async fn task_waiting(pool: &MySqlPool) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM library_tasks WHERE status = 'pending')")
+        .fetch_one(pool)
+        .await
+        .map(|exists: i64| exists != 0)
 }
 
 /// What an identification found, as `track_identifications` keeps it.
