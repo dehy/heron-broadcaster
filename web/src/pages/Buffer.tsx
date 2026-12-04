@@ -6,7 +6,7 @@
 // they become.
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { type ReactNode, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { type Schemas, api, errorMessage, unwrap } from "../api";
 import {
   CategoryDialog,
@@ -422,7 +422,13 @@ export function Buffer() {
     return file !== undefined && isPreparable(file);
   });
   const importing = taskId !== null && task.data?.status !== "done" && task.data?.status !== "failed";
-  const copied = new Set(files.flatMap((f) => (f.duplicate_of_file_id ? [f.duplicate_of_file_id] : [])));
+  const copied = useMemo(
+    () =>
+      new Set(
+        (buffer.data?.groups ?? []).flatMap((g) => g.files.flatMap((f) => (f.duplicate_of_file_id ? [f.duplicate_of_file_id] : []))),
+      ),
+    [buffer.data],
+  );
   const reviewable = canEdit ? files.filter((f) => f.status === "ready").map((f) => f.id) : [];
   const waiting = files.filter(toReview);
   const sure = files.filter(isSure);
@@ -436,17 +442,21 @@ export function Buffer() {
   };
   const acceptSure = useAction(
     async (list: StagedFile[]) => {
-      for (const file of list) {
-        const candidate = currentCandidate(file);
-        if (candidate) {
-          await unwrap(
-            api.POST("/api/v1/staging/files/{id}/choice", {
-              params: { path: { id: file.id } },
-              body: { kind: "release", release_id: candidate.release_id, recording_id: candidate.recording_id },
-            }),
-          );
-        }
-      }
+      await Promise.all(
+        list.flatMap((file) => {
+          const candidate = currentCandidate(file);
+          return candidate
+            ? [
+                unwrap(
+                  api.POST("/api/v1/staging/files/{id}/choice", {
+                    params: { path: { id: file.id } },
+                    body: { kind: "release", release_id: candidate.release_id, recording_id: candidate.recording_id },
+                  }),
+                ),
+              ]
+            : [];
+        }),
+      );
       return list.length;
     },
     { invalidate: [["buffer"]], success: (count) => t("buffer.review.acceptedSure", { count }) },
@@ -810,6 +820,30 @@ function tagLine(tags: Schemas["StagedTags"] | null | undefined): string {
   return [name, tags.album].filter(Boolean).join(" · ");
 }
 
+/** How a ready file is to be imported: its own tags, a release, or what was found. */
+function identityBadge(file: StagedFile): ReactNode {
+  if (file.choice?.kind === "release") {
+    return <span key="id" className="badge good">{t("buffer.releasePicked")}</span>;
+  }
+  if (file.choice?.kind !== "own" && file.identification?.status === "identified") {
+    return (
+      <span key="id" className="badge good" title={t("buffer.identifiedHelp")}>
+        {file.identification.score
+          ? t("buffer.identifiedScore", { score: Math.round(file.identification.score * 100) })
+          : t("buffer.identified")}
+      </span>
+    );
+  }
+  if (file.choice?.kind !== "own" && file.identification?.status === "needs_review") {
+    return (
+      <span key="id" className="badge warn" title={file.identification.reason ?? undefined}>
+        {t("buffer.needsReview")}
+      </span>
+    );
+  }
+  return <span key="id" className="badge">{t("buffer.ownTags")}</span>;
+}
+
 function State({ file }: Readonly<{ file: StagedFile }>) {
   const copied = useContext(Copied);
   const badges: ReactNode[] = [];
@@ -837,27 +871,7 @@ function State({ file }: Readonly<{ file: StagedFile }>) {
     default:
       break;
   }
-  if (file.choice?.kind === "own") {
-    badges.push(<span key="id" className="badge">{t("buffer.ownTags")}</span>);
-  } else if (file.choice?.kind === "release") {
-    badges.push(<span key="id" className="badge good">{t("buffer.releasePicked")}</span>);
-  } else if (file.identification?.status === "identified") {
-    badges.push(
-      <span key="id" className="badge good" title={t("buffer.identifiedHelp")}>
-        {file.identification.score
-          ? t("buffer.identifiedScore", { score: Math.round(file.identification.score * 100) })
-          : t("buffer.identified")}
-      </span>,
-    );
-  } else if (file.identification?.status === "needs_review") {
-    badges.push(
-      <span key="id" className="badge warn" title={file.identification.reason ?? undefined}>
-        {t("buffer.needsReview")}
-      </span>,
-    );
-  } else {
-    badges.push(<span key="id" className="badge">{t("buffer.ownTags")}</span>);
-  }
+  badges.push(identityBadge(file));
   const flags: Schemas["StagedFlag"][] =
     copied.has(file.id) && !file.flags.includes("duplicate_in_buffer") ? [...file.flags, "duplicate_in_buffer"] : file.flags;
   for (const flag of flags) {
@@ -894,54 +908,52 @@ function FileRows({
 }>) {
   const shown = file.tags ?? file.own_tags;
   return (
-    <>
-      <tr onClickCapture={canEdit && file.status !== "importing" ? range.row(file.id) : undefined}>
-        {canEdit && (
-          <td>
-            <input
-              type="checkbox"
-              aria-label={t("library.select", { name: file.name })}
-              checked={selected}
-              disabled={file.status === "importing"}
-              {...range.checkbox(file.id)}
-            />
-          </td>
-        )}
-        <td className="title-cell" style={{ maxWidth: "22rem" }}>
-          <div className="ellipsis" title={file.name}>
-            {shown?.title ?? file.name.split("/").pop()}
-          </div>
-          <div className="muted small ellipsis">
-            {tagLine(shown) || file.name} · {duration(file.duration_ms)} · {bytes(file.size)}
-          </div>
-          <Preparation file={file} />
-        </td>
-        <td className="hide-narrow mono small" style={{ overflowWrap: "anywhere", maxWidth: "22rem" }}>
-          {file.planned_path ?? <span className="muted">–</span>}
-        </td>
+    <tr onClickCapture={canEdit && file.status !== "importing" ? range.row(file.id) : undefined}>
+      {canEdit && (
         <td>
-          <State file={file} />
+          <input
+            type="checkbox"
+            aria-label={t("library.select", { name: file.name })}
+            checked={selected}
+            disabled={file.status === "importing"}
+            {...range.checkbox(file.id)}
+          />
         </td>
-        <td className="actions">
-          {canEdit && file.status === "ready" && (
-            <>
-              <ConfirmButton
-                className="btn small ghost"
-                title={t("buffer.discard")}
-                confirm={t("buffer.discardConfirm", { count: 1 })}
-                question={<p>{t("buffer.discardQuestion", { count: 1 })}</p>}
-                onConfirm={onDiscard}
-              >
-                <Icon name="trash" size={14} />
-              </ConfirmButton>
-              <button type="button" className={toReview(file) ? "btn small primary" : "btn small"} onClick={onFill}>
-                {toReview(file) ? t("buffer.review.action") : t("buffer.review.change")}
-              </button>
-            </>
-          )}
-        </td>
-      </tr>
-    </>
+      )}
+      <td className="title-cell" style={{ maxWidth: "22rem" }}>
+        <div className="ellipsis" title={file.name}>
+          {shown?.title ?? file.name.split("/").pop()}
+        </div>
+        <div className="muted small ellipsis">
+          {tagLine(shown) || file.name} · {duration(file.duration_ms)} · {bytes(file.size)}
+        </div>
+        <Preparation file={file} />
+      </td>
+      <td className="hide-narrow mono small" style={{ overflowWrap: "anywhere", maxWidth: "22rem" }}>
+        {file.planned_path ?? <span className="muted">–</span>}
+      </td>
+      <td>
+        <State file={file} />
+      </td>
+      <td className="actions">
+        {canEdit && file.status === "ready" && (
+          <>
+            <ConfirmButton
+              className="btn small ghost"
+              title={t("buffer.discard")}
+              confirm={t("buffer.discardConfirm", { count: 1 })}
+              question={<p>{t("buffer.discardQuestion", { count: 1 })}</p>}
+              onConfirm={onDiscard}
+            >
+              <Icon name="trash" size={14} />
+            </ConfirmButton>
+            <button type="button" className={toReview(file) ? "btn small primary" : "btn small"} onClick={onFill}>
+              {toReview(file) ? t("buffer.review.action") : t("buffer.review.change")}
+            </button>
+          </>
+        )}
+      </td>
+    </tr>
   );
 }
 

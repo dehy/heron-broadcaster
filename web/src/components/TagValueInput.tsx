@@ -189,8 +189,12 @@ export function TagValueInput({
               id={`${list}-${index}`}
               role="option"
               aria-selected={index === active}
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => pick(option)}
+              // Picked as the button goes down, so the input keeps the focus;
+              // the keyboard picks from the input (aria-activedescendant).
+              onMouseDown={(event) => {
+                event.preventDefault();
+                pick(option);
+              }}
             >
               <span className="ellipsis">
                 {before}

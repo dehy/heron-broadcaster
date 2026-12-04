@@ -5,21 +5,47 @@
 // give the track its tags by hand ("not on MusicBrainz"); put it in a
 // category; move it to the trash. Damage found in its file is shown.
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { type UseQueryResult, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type Dispatch, type ReactNode, type SetStateAction, useEffect, useRef, useState } from "react";
 import { type Schemas, api, unwrap } from "../api";
 import { useTask } from "../components/Task";
-import { type TagValue, TagValueInput, suggestedField } from "../components/TagValueInput";
-import { Icon, Modal, useToast } from "../components/ui";
+import { Modal, useToast } from "../components/ui";
 import { type PlainKey, t } from "../i18n";
 import { duration } from "../lib/format";
 import { Link } from "../lib/router";
 import { useAction } from "../lib/session";
-import { AlbumPicker, CandidateText, ChooseHelp, FixRow, KindFilter, albumRows, fromName, releaseLine, tagText } from "./BufferReview";
+import {
+  AlbumPicker,
+  Banner,
+  type BannerText,
+  CategorySelect,
+  type CompareRow,
+  DamageBanner,
+  type Draft,
+  type FooterWords,
+  ManualForm,
+  type Query,
+  ReleaseLinks,
+  ReviewFooter,
+  ReviewTop,
+  SearchPanel,
+  TagsCompare,
+  type View,
+  Working,
+  albumRows,
+  draftChanges,
+  draftInvalid,
+  fromName,
+  playOrPause,
+  releaseLine,
+  tagText,
+  useShortcuts,
+} from "./BufferReview";
 
 type Candidate = Schemas["ReviewCandidate"];
 type AlbumKind = Schemas["AlbumKind"];
 type Detail = Schemas["TrackDetail"];
+type Preview = Schemas["ReleasePreview"];
 type TagField = Schemas["TagField"];
 type Tags = Schemas["StagedTags"];
 
@@ -34,62 +60,45 @@ const MATCH_FIELDS: { key: keyof Tags; field: TagField; label: PlainKey; numeric
   { key: "disc", field: "disc", label: "buffer.tag.disc", numeric: true },
 ];
 
+/** How long to wait before asking again how a task does. */
+const TASK_POLL_MS = 700;
+
+/** Waits for a release preview task, then gives its tags. */
+async function previewDone(task: number): Promise<Preview> {
+  const done = await unwrap(api.GET("/api/v1/library/tasks/{id}", { params: { path: { id: task } } }));
+  if (done.status === "done" && done.preview) {
+    return done.preview;
+  }
+  if (done.status === "done" || done.status === "failed") {
+    throw new Error(done.error ?? t("buffer.review.taskFailed"));
+  }
+  await new Promise((resolve) => setTimeout(resolve, TASK_POLL_MS));
+  return previewDone(task);
+}
+
 /** Runs a release preview task and waits for its tags. */
-async function previewOf(id: number, candidate: Candidate): Promise<Schemas["ReleasePreview"]> {
+async function previewOf(id: number, candidate: Candidate): Promise<Preview> {
   const queued = await unwrap(
     api.POST("/api/v1/tracks/{id}/review/preview", {
       params: { path: { id } },
       body: { release_id: candidate.release_id, recording_id: candidate.recording_id },
     }),
   );
-  for (;;) {
-    const done = await unwrap(api.GET("/api/v1/library/tasks/{id}", { params: { path: { id: queued.id } } }));
-    if (done.status === "done" && done.preview) {
-      return done.preview;
-    }
-    if (done.status === "done" || done.status === "failed") {
-      throw new Error(done.error ?? t("buffer.review.taskFailed"));
-    }
-    await new Promise((resolve) => setTimeout(resolve, 700));
-  }
+  return previewDone(queued.id);
 }
 
-const FIELDS: { field: TagField; label: PlainKey; size: string; numeric?: boolean }[] = [
-  { field: "title", label: "buffer.tag.title", size: "full" },
-  { field: "artist", label: "buffer.tag.artist", size: "wide" },
-  { field: "album", label: "buffer.tag.album", size: "wide" },
-  { field: "album_artist", label: "buffer.tag.albumArtist", size: "wide" },
-  { field: "year", label: "buffer.tag.year", size: "narrow", numeric: true },
-  { field: "track", label: "buffer.tag.track", size: "narrow", numeric: true },
-  { field: "disc", label: "buffer.tag.disc", size: "narrow", numeric: true },
-];
-
-type Draft = Partial<Record<TagField, string>>;
-
 function draftOf(detail: Detail | undefined): Draft {
-  const s = detail;
   const text = (value: string | number | null | undefined) => (value === null || value === undefined ? "" : String(value));
   return {
-    title: text(s?.title),
-    artist: text(s?.artist),
-    album: text(s?.album),
-    album_artist: text(s?.album_artist),
-    year: text(s?.year),
+    title: text(detail?.title),
+    artist: text(detail?.artist),
+    album: text(detail?.album),
+    album_artist: text(detail?.album_artist),
+    year: text(detail?.year),
     track: text(detail?.file?.track_number),
     disc: text(detail?.file?.disc_number),
   };
 }
-
-function badNumber(text: string | undefined): boolean {
-  const value = text?.trim() ?? "";
-  return value !== "" && (!/^\d+$/.test(value) || Number(value) < 1);
-}
-
-const DAMAGE: Record<string, PlainKey> = {
-  broken_seek_table: "buffer.flag.seekTableHelp",
-  damaged_audio: "buffer.flag.damagedHelp",
-  mixed_streams: "buffer.flag.mixedHelp",
-};
 
 /** The release a track is matched to (or proposed), among its candidates. */
 function currentOf(detail: Detail | undefined): Candidate | undefined {
@@ -104,7 +113,190 @@ function currentOf(detail: Detail | undefined): Candidate | undefined {
   );
 }
 
-type View = "match" | "search" | "manual";
+/** The banner of a library track. */
+function trackBanner(track: Detail, view: View): BannerText {
+  const status = track.identification?.status;
+  if (view === "manual") {
+    return { kind: "plain", title: t("buffer.review.manualTitle"), text: t("buffer.review.manualTextLibrary") };
+  }
+  if (view === "match") {
+    return status === "identified"
+      ? { kind: "good", title: t("buffer.review.identifiedTitle"), text: t("buffer.review.identifiedText") }
+      : { kind: "warn", title: t("buffer.review.foundTitle"), text: track.identification?.reason ?? "" };
+  }
+  if (status === "kept") {
+    return { kind: "plain", title: t("buffer.review.keptTitle"), text: t("buffer.review.keptText") };
+  }
+  const found = track.identification_candidates.length > 0;
+  return {
+    kind: found ? "plain" : "warn",
+    title: found ? t("buffer.review.searchTitle") : t("buffer.review.notFoundTitle"),
+    text: track.identification?.reason ?? t("buffer.review.notIdentified"),
+  };
+}
+
+/** What accepting a match does: apply fixes, keep the match it has, or apply another. */
+function acceptLabel(fixes: number, keeping: boolean): string {
+  if (fixes > 0) {
+    return t("buffer.review.acceptFixes", { count: fixes });
+  }
+  return keeping ? t("buffer.review.keepMatch") : t("buffer.review.acceptMatch");
+}
+
+const TRACK_WORDS: FooterWords = {
+  discard: "buffer.review.trash",
+  confirm: "buffer.review.trash",
+  question: "buffer.review.trashQuestion",
+  help: "buffer.review.trashHelp",
+};
+
+/** Fields fixed on top of a release's tags: `null` removes one. */
+type Fixes = Record<string, string | null>;
+
+/** The tags a release gives a track, against its own, each fixable. */
+function MatchPreview({
+  id,
+  preview,
+  fixes,
+  onFixes,
+  open,
+  onOpen,
+  busy,
+}: Readonly<{
+  id: number;
+  preview: UseQueryResult<Preview>;
+  fixes: Fixes;
+  onFixes: Dispatch<SetStateAction<Fixes>>;
+  open: boolean;
+  onOpen: () => void;
+  busy: boolean;
+}>) {
+  if (preview.isPending) {
+    return <Working text={t("buffer.review.previewing")} />;
+  }
+  if (preview.isError) {
+    return (
+      <span className="row small bad">
+        {preview.error.message}
+        <button type="button" className="link-button" onClick={() => void preview.refetch()}>
+          {t("buffer.review.retry")}
+        </button>
+      </span>
+    );
+  }
+  const mb: Partial<Record<TagField, string>> = {};
+  const rows: CompareRow[] = MATCH_FIELDS.map(({ key, field, label, numeric }) => {
+    mb[field] = tagText(preview.data.applied[key], Boolean(numeric));
+    const fixed = field in fixes;
+    return {
+      field,
+      label,
+      own: tagText(preview.data.own[key], Boolean(numeric)),
+      value: fixed ? (fixes[field] ?? "") : (mb[field] ?? ""),
+      fixed,
+    };
+  });
+  return (
+    <TagsCompare
+      id={id}
+      rows={rows}
+      agree={rows.every((row) => row.own === mb[row.field])}
+      open={open}
+      onOpen={onOpen}
+      busy={busy}
+      help={t("buffer.review.fixesHelpLibrary")}
+      onFix={(field, text) =>
+        onFixes((before) => {
+          const after = { ...before };
+          if (text.trim() === mb[field]) {
+            delete after[field];
+          } else {
+            after[field] = text.trim() || null;
+          }
+          return after;
+        })
+      }
+      onRevert={(field) =>
+        onFixes((before) => {
+          const after = { ...before };
+          delete after[field];
+          return after;
+        })
+      }
+      onRevertAll={() => onFixes({})}
+    />
+  );
+}
+
+/** The release a track is matched to, its tags, and the other releases found. */
+function TrackMatch({
+  track,
+  current,
+  preview,
+  fixes,
+  onFixes,
+  tagsOpen,
+  onTagsOpen,
+  kinds,
+  onKinds,
+  busy,
+  onPick,
+}: Readonly<{
+  track: Detail;
+  current: Candidate | undefined;
+  preview: UseQueryResult<Preview>;
+  fixes: Fixes;
+  onFixes: Dispatch<SetStateAction<Fixes>>;
+  tagsOpen: boolean;
+  onTagsOpen: () => void;
+  kinds: AlbumKind[];
+  onKinds: (kinds: AlbumKind[]) => void;
+  busy: boolean;
+  onPick: (candidate: Candidate) => void;
+}>) {
+  const [releasesOpen, setReleasesOpen] = useState(false);
+  const candidates = track.identification_candidates;
+  const releases = albumRows(candidates, ["studio", "live", "compilation", "single", "other"]).rows;
+  const tags = draftOf(track);
+  return (
+    <>
+      {current ? (
+        <MatchPreview
+          id={track.id}
+          preview={preview}
+          fixes={fixes}
+          onFixes={onFixes}
+          open={tagsOpen}
+          onOpen={onTagsOpen}
+          busy={busy}
+        />
+      ) : (
+        <div className="review-compare" style={{ gridTemplateColumns: "7rem minmax(0, 1fr)" }}>
+          {MATCH_FIELDS.slice(0, 5).map(({ field, label }) => (
+            <span key={field} style={{ display: "contents" }}>
+              <span className="muted">{t(label)}</span>
+              <span>{tags[field] || "—"}</span>
+            </span>
+          ))}
+        </div>
+      )}
+      {current && (
+        <>
+          <div className="row small" style={{ gap: "1rem" }}>
+            <span className="muted" style={{ flex: 1 }}>
+              {releaseLine(current)}
+            </span>
+            <ReleaseLinks current={current} count={releases.length} open={releasesOpen} onOpen={setReleasesOpen} />
+          </div>
+          {releasesOpen && (
+            <AlbumPicker candidates={candidates} current={current} kinds={kinds} onKinds={onKinds} busy={busy} onPick={onPick} />
+          )}
+        </>
+      )}
+      {track.identification?.status !== "identified" && <span className="muted small">{t("buffer.review.applyHelp")}</span>}
+    </>
+  );
+}
 
 /** The library's tracks reviewed one after another. */
 export function LibraryReviewDialog({
@@ -131,13 +323,11 @@ export function LibraryReviewDialog({
   const current = picked ?? currentOf(track);
   const [view, setView] = useState<View>("search");
   const [confirming, setConfirming] = useState(false);
-  const [releasesOpen, setReleasesOpen] = useState(false);
-  const [query, setQuery] = useState({ title: "", artist: "", album: "" });
+  const [query, setQuery] = useState<Query>({ title: "", artist: "", album: "" });
   const [searched, setSearched] = useState(false);
   const [kinds, setKinds] = useState<AlbumKind[]>(["studio"]);
   const [draft, setDraft] = useState<Draft>({});
-  // Fields fixed on top of the release's tags: `null` removes one.
-  const [fixes, setFixes] = useState<Record<string, string | null>>({});
+  const [fixes, setFixes] = useState<Fixes>({});
   const [tagsOpen, setTagsOpen] = useState(false);
   const [lastCategory, setLastCategory] = useState<number | null>(null);
   // What the running task does once it is done.
@@ -154,7 +344,6 @@ export function LibraryReviewDialog({
     shown.current = track.id;
     setView(currentOf(track) || track.identification?.status === "identified" ? "match" : "search");
     setConfirming(false);
-    setReleasesOpen(false);
     setSearched(false);
     setQuery({ title: track.title ?? "", artist: track.artist ?? "", album: track.album ?? "" });
     setDraft(draftOf(track));
@@ -212,32 +401,31 @@ export function LibraryReviewDialog({
   const move = (by: number) => setIndex((index + by + queue.length) % queue.length);
 
   const categorize = () => {
-    if (track && track.categories.length === 0 && lastCategory !== null) {
+    if (track?.categories.length === 0 && lastCategory !== null) {
       void api.POST("/api/v1/tracks/categories", {
         body: { selection: { track_ids: [id] }, add: [{ category_id: lastCategory, weight: 1 }] },
       });
     }
   };
-  const apply = (candidate: Candidate, then?: () => void) =>
+  const identified = track?.identification?.status === "identified";
+  const keeping = identified && current?.release_id === track?.identification?.release_mbid;
+  const acceptMatch = () => {
+    categorize();
+    if (!current || (keeping && Object.keys(fixes).length === 0)) {
+      next();
+      return;
+    }
     run(
       unwrap(
         api.POST("/api/v1/tracks/{id}/review/apply", {
           params: { path: { id } },
-          body: { release_id: candidate.release_id, recording_id: candidate.recording_id, fixes },
+          body: { release_id: current.release_id, recording_id: current.recording_id, fixes },
         }),
       ),
-      then,
+      next,
     );
-  const acceptMatch = () => {
-    categorize();
-    const same = current?.release_id === track?.identification?.release_mbid;
-    if (!current || (track?.identification?.status === "identified" && same && Object.keys(fixes).length === 0)) {
-      next();
-      return;
-    }
-    apply(current, next);
   };
-  const runSearch = (wanted: AlbumKind[] = kinds) => {
+  const runSearch = (wanted: AlbumKind[]) => {
     setSearched(true);
     run(
       unwrap(
@@ -261,13 +449,7 @@ export function LibraryReviewDialog({
       return;
     }
     categorize();
-    const base = draftOf(track);
-    const set: Record<string, string | null> = {};
-    for (const { field } of FIELDS) {
-      if ((draft[field] ?? "").trim() !== (base[field] ?? "").trim()) {
-        set[field] = draft[field]?.trim() || null;
-      }
-    }
+    const set = draftChanges(draft, draftOf(track));
     const done = () => keep.mutate(undefined, { onSuccess: next });
     if (Object.keys(set).length === 0) {
       done();
@@ -303,495 +485,117 @@ export function LibraryReviewDialog({
       next();
     });
   };
+  const toManual = () => {
+    setDraft(draftOf(track));
+    setView("manual");
+  };
+  const usePicked = (candidate: Candidate) => {
+    setPicked(candidate);
+    setView("match");
+  };
 
   const busy = taskId !== null || keep.isPending || !track;
-  const keys = (event: globalThis.KeyboardEvent) => {
-    const target = event.target as HTMLElement;
-    if (
-      ["INPUT", "SELECT", "TEXTAREA", "AUDIO"].includes(target.tagName) ||
-      target.isContentEditable ||
-      event.metaKey ||
-      event.ctrlKey ||
-      event.altKey ||
-      event.defaultPrevented
-    ) {
-      return;
-    }
-    const actions: Record<string, (() => void) | undefined> = {
-      arrowleft: () => move(-1),
-      arrowright: () => move(1),
-      " ": () => {
-        const player = audio.current;
-        if (player) {
-          void (player.paused ? player.play() : player.pause());
-        }
-      },
-      d: () => setConfirming(true),
-      s: () => setView("search"),
-      m: () => {
-        setDraft(draftOf(track));
-        setView("manual");
-      },
-      a: view === "match" ? acceptMatch : view === "manual" ? () => void acceptManual() : undefined,
-    };
-    const action = busy ? undefined : actions[event.key.toLowerCase()];
-    if (action) {
-      event.preventDefault();
-      action();
-    }
+  const acceptBy: Record<View, (() => void) | undefined> = {
+    match: acceptMatch,
+    search: undefined,
+    manual: () => void acceptManual(),
   };
-  // The shortcuts work wherever the focus is in the dialog (its close
-  // button, the footer), not only in its body.
-  const keysNow = useRef(keys);
-  keysNow.current = keys;
-  useEffect(() => {
-    const listener = (event: globalThis.KeyboardEvent) => keysNow.current(event);
-    window.addEventListener("keydown", listener);
-    return () => window.removeEventListener("keydown", listener);
-  }, []);
+  useShortcuts(
+    busy
+      ? undefined
+      : {
+          arrowleft: () => move(-1),
+          arrowright: () => move(1),
+          " ": () => playOrPause(audio.current),
+          d: () => setConfirming(true),
+          s: () => setView("search"),
+          m: toManual,
+          a: acceptBy[view],
+        },
+  );
 
   const candidates = track?.identification_candidates ?? [];
-  const albums = albumRows(candidates, kinds);
-  const releases = albumRows(candidates, ["studio", "live", "compilation", "single", "other"]).rows;
-  const length = track?.duration_ms ?? 0;
-  const named = track ? fromName(track.path) : null;
-  const offered =
-    named && Object.entries(named).some(([field, value]) => draft[field as TagField]?.trim() !== value) ? named : null;
-  const identified = track?.identification?.status === "identified";
-  const kept = track?.identification?.status === "kept";
-
-  let banner: { kind: string; title: string; text: string };
-  if (view === "manual") {
-    banner = { kind: "plain", title: t("buffer.review.manualTitle"), text: t("buffer.review.manualTextLibrary") };
-  } else if (view === "match") {
-    banner = identified
-      ? { kind: "good", title: t("buffer.review.identifiedTitle"), text: t("buffer.review.identifiedText") }
-      : {
-          kind: "warn",
-          title: t("buffer.review.foundTitle"),
-          text: track?.identification?.reason ?? "",
-        };
-  } else if (kept) {
-    banner = { kind: "plain", title: t("buffer.review.keptTitle"), text: t("buffer.review.keptText") };
-  } else {
-    banner = {
-      kind: candidates.length > 0 ? "plain" : "warn",
-      title: candidates.length > 0 ? t("buffer.review.searchTitle") : t("buffer.review.notFoundTitle"),
-      text: track?.identification?.reason ?? t("buffer.review.notIdentified"),
-    };
-  }
-
-  const footer = confirming ? (
-    <>
-      <span className="bad" style={{ marginRight: "auto", alignSelf: "center" }}>
-        <strong>{t("buffer.review.trashQuestion")}</strong> {t("buffer.review.trashHelp")}
-      </span>
-      <button type="button" className="btn" onClick={() => setConfirming(false)}>
-        {t("buffer.review.keepIt")}
-      </button>
-      <button type="button" className="btn danger" onClick={discard}>
-        {t("buffer.review.trash")}
-      </button>
-    </>
-  ) : (
-    <>
-      <button type="button" className="btn ghost danger-text" disabled={busy} onClick={() => setConfirming(true)}>
-        {t("buffer.review.trash")}
-        <kbd>D</kbd>
-      </button>
-      <span style={{ flex: 1 }} />
-      {view === "match" && (
-        <>
-          <button type="button" className="btn" disabled={busy} onClick={() => setView("search")}>
-            {t("buffer.review.wrongSong")}
-            <kbd>S</kbd>
-          </button>
-          <button
-            type="button"
-            className="btn"
-            disabled={busy}
-            onClick={() => {
-              setDraft(draftOf(track));
-              setView("manual");
-            }}
-          >
-            {t("buffer.review.notOnMb")}
-            <kbd>M</kbd>
-          </button>
-          <button type="button" className="btn primary" disabled={busy} onClick={acceptMatch}>
-            {Object.keys(fixes).length > 0
-              ? t("buffer.review.acceptFixes", { count: Object.keys(fixes).length })
-              : identified && current?.release_id === track?.identification?.release_mbid
-                ? t("buffer.review.keepMatch")
-                : t("buffer.review.acceptMatch")}
-            <kbd>A</kbd>
-          </button>
-        </>
-      )}
-      {view === "search" && (
-        <>
-          {current && (
-            <button type="button" className="btn" disabled={busy} onClick={() => setView("match")}>
-              ‹ {t("buffer.review.backToMatch")}
-            </button>
-          )}
-          <button
-            type="button"
-            className={searched && candidates.length === 0 ? "btn primary" : "btn"}
-            disabled={busy}
-            onClick={() => {
-              setDraft(draftOf(track));
-              setView("manual");
-            }}
-          >
-            {t("buffer.review.manual")}
-            <kbd>M</kbd>
-          </button>
-        </>
-      )}
-      {view === "manual" && (
-        <>
-          <button type="button" className="btn" disabled={busy} onClick={() => setView("search")}>
-            ‹ {t("buffer.review.backToSearch")}
-            <kbd>S</kbd>
-          </button>
-          <button
-            type="button"
-            className="btn primary"
-            disabled={busy || FIELDS.some(({ field, numeric }) => numeric && badNumber(draft[field]))}
-            onClick={() => void acceptManual()}
-          >
-            {t("buffer.review.acceptTags")}
-            <kbd>A</kbd>
-          </button>
-        </>
-      )}
-    </>
+  const footer = (
+    <ReviewFooter
+      words={TRACK_WORDS}
+      confirming={confirming}
+      onConfirming={setConfirming}
+      discarding={false}
+      onDiscard={discard}
+      view={view}
+      onView={setView}
+      busy={busy}
+      accept={acceptLabel(Object.keys(fixes).length, keeping)}
+      canAccept
+      onAccept={acceptMatch}
+      backToMatch={current !== undefined}
+      manualFirst={searched && candidates.length === 0}
+      onManual={toManual}
+      draftBad={draftInvalid(draft)}
+      onAcceptManual={() => void acceptManual()}
+    />
   );
+  const body: Record<View, ReactNode> | null = track
+    ? {
+        match: (
+          <TrackMatch
+            key={track.id}
+            track={track}
+            current={current}
+            preview={preview}
+            fixes={fixes}
+            onFixes={setFixes}
+            tagsOpen={tagsOpen}
+            onTagsOpen={() => setTagsOpen(true)}
+            kinds={kinds}
+            onKinds={setKinds}
+            busy={busy}
+            onPick={setPicked}
+          />
+        ),
+        search: (
+          <SearchPanel
+            query={query}
+            onQuery={setQuery}
+            kinds={kinds}
+            onKinds={setKinds}
+            searched={searched}
+            busy={busy}
+            albums={albumRows(candidates, kinds)}
+            length={track.duration_ms ?? 0}
+            onSearch={runSearch}
+            onUse={usePicked}
+          />
+        ),
+        manual: <ManualForm draft={draft} onDraft={setDraft} named={fromName(track.path)} />,
+      }
+    : null;
 
   return (
     <Modal title={t("buffer.review.title", { index: index + 1, total: queue.length })} open onClose={onClose} wide footer={footer}>
-      {track ? (
+      {track && body ? (
         // biome-ignore lint: the shortcuts are the dialog's, not one control's.
         <div className="stack review" tabIndex={-1} data-autofocus>
-          <div className="row" style={{ gap: "0.5rem" }}>
-            <button type="button" className="btn small" aria-label={t("buffer.review.previous")} onClick={() => move(-1)}>
-              ‹<kbd>←</kbd>
-            </button>
-            <Link to={`/library/${id}`} className="mono small ellipsis" style={{ flex: 1 }}>
-              {track.path}
-            </Link>
-            <span className="muted small">{duration(length)}</span>
-            <button type="button" className="btn small" aria-label={t("buffer.review.next")} onClick={() => move(1)}>
-              <kbd style={{ margin: "0 0.35rem 0 0" }}>→</kbd>›
-            </button>
-          </div>
-          <audio ref={audio} key={id} controls preload="metadata" src={`/api/v1/tracks/${id}/audio`} style={{ width: "100%" }}>
-            <track kind="captions" />
-          </audio>
-
-          {track.damage.length > 0 && (
-            <div className="review-banner bad">
-              <strong>{t("buffer.review.damagedTitle")}</strong>
-              <ul style={{ margin: 0, paddingLeft: "1.1rem", flexBasis: "100%" }}>
-                {track.damage.map((flag) => (
-                  <li key={flag}>{t(DAMAGE[flag] ?? "buffer.flag.unreadableHelp")}</li>
-                ))}
-              </ul>
-              <span>{t("buffer.review.damagedTextLibrary")}</span>
-            </div>
-          )}
-
-          <div className={`review-banner ${banner.kind}`}>
-            <strong>{banner.title}</strong>
-            <span>{banner.text}</span>
-          </div>
-
-          {taskId !== null ? (
-            <span className="row small muted">
-              <span className="spinner" /> {t("buffer.review.working")}
-            </span>
-          ) : (
-            <>
-              {view === "match" && (
-                <>
-                  {!current ? (
-                    <div className="review-compare" style={{ gridTemplateColumns: "7rem minmax(0, 1fr)" }}>
-                      {FIELDS.slice(0, 5).map(({ field, label }) => (
-                        <span key={field} style={{ display: "contents" }}>
-                          <span className="muted">{t(label)}</span>
-                          <span>{draftOf(track)[field] || "—"}</span>
-                        </span>
-                      ))}
-                    </div>
-                  ) : preview.isPending ? (
-                    <span className="row small muted">
-                      <span className="spinner" /> {t("buffer.review.previewing")}
-                    </span>
-                  ) : preview.isError ? (
-                    <span className="row small bad">
-                      {preview.error.message}
-                      <button type="button" className="link-button" onClick={() => void preview.refetch()}>
-                        {t("buffer.review.retry")}
-                      </button>
-                    </span>
-                  ) : (
-                    (() => {
-                      const rows = MATCH_FIELDS.map((row) => ({
-                        ...row,
-                        own: tagText(preview.data.own[row.key], Boolean(row.numeric)),
-                        mb: tagText(preview.data.applied[row.key], Boolean(row.numeric)),
-                      }));
-                      const agree = rows.every((row) => row.own === row.mb);
-                      const edited = Object.keys(fixes);
-                      if (agree && edited.length === 0 && !tagsOpen) {
-                        return (
-                          <button type="button" className="btn small review-agree" onClick={() => setTagsOpen(true)}>
-                            ✓ {t("buffer.review.allAgree")} ▸
-                          </button>
-                        );
-                      }
-                      return (
-                        <>
-                          <div className="review-compare">
-                            <span className="head">{t("buffer.tag")}</span>
-                            <span className="head">{t("buffer.inFile")}</span>
-                            <span className="head">{t("buffer.review.importedWith")}</span>
-                            <span className="head" />
-                            {rows.map(({ field, label, own, mb }) => {
-                              const fixed = field in fixes;
-                              const value = fixed ? (fixes[field] ?? "") : mb;
-                              return (
-                                <FixRow
-                                  key={`${id}-${field}-${value}`}
-                                  label={t(label)}
-                                  own={own}
-                                  value={value}
-                                  fixed={fixed}
-                                  differs={own !== value}
-                                  disabled={busy}
-                                  onFix={(text) =>
-                                    setFixes((before) => {
-                                      const after = { ...before };
-                                      if (text.trim() === mb) {
-                                        delete after[field];
-                                      } else {
-                                        after[field] = text.trim() || null;
-                                      }
-                                      return after;
-                                    })
-                                  }
-                                  onRevert={() =>
-                                    setFixes((before) => {
-                                      const after = { ...before };
-                                      delete after[field];
-                                      return after;
-                                    })
-                                  }
-                                />
-                              );
-                            })}
-                          </div>
-                          <div className="row small" style={{ gap: "1rem" }}>
-                            <span className="muted" style={{ flex: 1 }}>
-                              {t("buffer.review.fixesHelpLibrary")}
-                            </span>
-                            {edited.length > 0 && (
-                              <button type="button" className="link-button warn" disabled={busy} onClick={() => setFixes({})}>
-                                ↺ {t("buffer.review.revertAll")}
-                              </button>
-                            )}
-                          </div>
-                        </>
-                      );
-                    })()
-                  )}
-                  {current && (
-                    <>
-                      <div className="row small" style={{ gap: "1rem" }}>
-                        <span className="muted" style={{ flex: 1 }}>
-                          {releaseLine(current)}
-                        </span>
-                        {releases.length > 1 && (
-                          <button type="button" className="link-button" onClick={() => setReleasesOpen(!releasesOpen)}>
-                            {releasesOpen
-                              ? t("buffer.review.hideReleases")
-                              : t("buffer.review.otherReleases", { count: releases.length })}
-                          </button>
-                        )}
-                        <a href={`https://musicbrainz.org/release/${current.release_id}`} target="_blank" rel="noreferrer">
-                          {t("buffer.review.onMusicBrainz")}
-                        </a>
-                      </div>
-                      {releasesOpen && (
-                        <AlbumPicker
-                          candidates={candidates}
-                          current={current}
-                          kinds={kinds}
-                          onKinds={setKinds}
-                          busy={busy}
-                          onPick={setPicked}
-                        />
-                      )}
-                    </>
-                  )}
-                  {!identified && <span className="muted small">{t("buffer.review.applyHelp")}</span>}
-                </>
-              )}
-
-              {view === "search" && (
-                <>
-                  <form
-                    className="review-search"
-                    onSubmit={(event) => {
-                      event.preventDefault();
-                      if (query.title.trim() && query.artist.trim()) {
-                        runSearch();
-                      }
-                    }}
-                  >
-                    {(["title", "artist", "album"] as const).map((name) => (
-                      <label key={name} className="field">
-                        <span>
-                          {t(name === "album" ? "buffer.review.albumOptional" : name === "title" ? "buffer.tag.title" : "buffer.tag.artist")}
-                        </span>
-                        <input className="input" value={query[name]} onChange={(event) => setQuery({ ...query, [name]: event.target.value })} />
-                      </label>
-                    ))}
-                    <button type="submit" className="btn" disabled={busy || !query.title.trim() || !query.artist.trim()}>
-                      <Icon name="search" size={14} /> {t("buffer.review.search")}
-                    </button>
-                  </form>
-                  <KindFilter
-                    value={kinds}
-                    disabled={busy}
-                    onChange={(next) => {
-                      setKinds(next);
-                      if (searched && query.title.trim() && query.artist.trim()) {
-                        runSearch(next);
-                      }
-                    }}
-                  />
-                  {albums.widened && <span className="muted small">{t("buffer.review.kinds.widened")}</span>}
-                  {albums.rows.length > 0 && (
-                    <>
-                      <ul className="review-list">
-                        {albums.rows.map((candidate) => {
-                          const off = Boolean(candidate.length_ms && length && Math.abs(candidate.length_ms - length) > 10_000);
-                          return (
-                            <li
-                              key={`${candidate.recording_id}-${candidate.release_id}-${candidate.disc}-${candidate.track}`}
-                              style={off ? { opacity: 0.5 } : undefined}
-                            >
-                              <CandidateText candidate={candidate} />
-                              <span className={`small ${off ? "bad" : "good"}`}>
-                                {candidate.length_ms
-                                  ? t("buffer.review.lengths", { length: duration(candidate.length_ms), file: duration(length) })
-                                  : ""}{" "}
-                                · {t("buffer.percent", { score: Math.round(candidate.score * 100) })}
-                              </span>
-                              <button type="button" className="btn small" disabled={busy} onClick={() => {
-                                  setPicked(candidate);
-                                  setView("match");
-                                }}
-                              >
-                                {t("buffer.use")}
-                              </button>
-                            </li>
-                          );
-                        })}
-                      </ul>
-                      <span className="muted small">{t("buffer.review.dimmed")}</span>
-                      <ChooseHelp />
-                    </>
-                  )}
-                  {searched && albums.rows.length === 0 && <div className="review-empty">{t("buffer.review.nothing")}</div>}
-                </>
-              )}
-
-              {view === "manual" && (
-                <>
-                  {offered && (
-                    <div className="row small" style={{ gap: "0.5rem" }}>
-                      <span className="muted">
-                        {t("buffer.fill.fromName", {
-                          value: [offered.track, [offered.artist, offered.title].filter(Boolean).join(" – ")]
-                            .filter(Boolean)
-                            .join(". "),
-                        })}
-                      </span>
-                      <button type="button" className="btn small" onClick={() => setDraft({ ...draft, ...offered })}>
-                        {t("buffer.fill.use")}
-                      </button>
-                    </div>
-                  )}
-                  <div className="fill-form">
-                    {FIELDS.map(({ field, label, size, numeric }) => {
-                      const name = t(label);
-                      const suggested = suggestedField(field);
-                      const bad = numeric && badNumber(draft[field]);
-                      const common = { "aria-label": name, "aria-invalid": bad || undefined, className: bad ? "input invalid" : "input" };
-                      return (
-                        <div key={field} className={`field ${size}`}>
-                          <span>{name}</span>
-                          {suggested ? (
-                            <TagValueInput
-                              field={suggested}
-                              value={draft[field] ?? ""}
-                              onValue={(value) => setDraft((all) => ({ ...all, [field]: value }))}
-                              onPick={
-                                suggested === "album"
-                                  ? (album: TagValue) =>
-                                      setDraft((all) => ({
-                                        ...all,
-                                        ...(!all.album_artist?.trim() && album.album_artist && album.album_artist !== all.artist?.trim()
-                                          ? { album_artist: album.album_artist }
-                                          : {}),
-                                        ...(!all.year?.trim() && album.year ? { year: String(album.year) } : {}),
-                                      }))
-                                  : undefined
-                              }
-                              artist={draft.album_artist?.trim() || draft.artist}
-                              {...common}
-                            />
-                          ) : (
-                            <input
-                              type="text"
-                              inputMode={numeric ? "numeric" : undefined}
-                              autoComplete="off"
-                              value={draft[field] ?? ""}
-                              onChange={(event) => setDraft((all) => ({ ...all, [field]: event.target.value }))}
-                              {...common}
-                            />
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                  <div className="review-banner plain small">{t("buffer.review.notOnMbNote")}</div>
-                </>
-              )}
-            </>
-          )}
-
-          <label className="row review-category">
-            <strong>{t("buffer.review.category")}</strong>
-            <select
-              className="input"
-              style={{ width: "auto", minWidth: "14rem" }}
-              value={String(track.categories[0]?.category_id ?? lastCategory ?? "")}
-              disabled={busy || !categories.data}
-              onChange={(event) => void setCategory(event.target.value)}
-            >
-              <option value="">{t("buffer.review.noCategory")}</option>
-              {categories.data?.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-            <span className="muted small">{t("buffer.review.categoryHelp")}</span>
-          </label>
+          <ReviewTop
+            name={
+              <Link to={`/library/${id}`} className="mono small ellipsis" style={{ flex: 1 }}>
+                {track.path}
+              </Link>
+            }
+            info={duration(track.duration_ms ?? 0)}
+            src={`/api/v1/tracks/${id}/audio`}
+            audio={audio}
+            onMove={move}
+          />
+          <DamageBanner flags={track.damage} text={t("buffer.review.damagedTextLibrary")} />
+          <Banner banner={trackBanner(track, view)} />
+          {taskId === null ? body[view] : <Working text={t("buffer.review.working")} />}
+          <CategorySelect
+            value={track.categories[0]?.category_id ?? lastCategory ?? ""}
+            disabled={busy}
+            categories={categories.data}
+            onChange={(value) => void setCategory(value)}
+          />
           <span className="muted small">{t("buffer.review.keys")}</span>
         </div>
       ) : (
