@@ -42,7 +42,7 @@ pub enum Damage {
 pub fn check(path: &Path) -> Vec<Damage> {
     let is_mp3 = path
         .extension()
-        .and_then(|extension| extension.to_str())
+        .and_then(std::ffi::OsStr::to_str)
         .is_some_and(|extension| extension.eq_ignore_ascii_case("mp3"));
     if !is_mp3 {
         return Vec::new();
