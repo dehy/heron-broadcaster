@@ -4247,6 +4247,15 @@ async fn webhooks_report_track_changes_and_public_endpoints_answer_anyone() {
     .execute(pool)
     .await
     .unwrap();
+    // Details of an earlier match, not fetched again yet: left out.
+    sqlx::query(
+        "INSERT INTO track_musicbrainz (track_id, release_id, recording_id, first_release_year)
+         SELECT id, '0f0c3e52-0000-4000-8000-0000000000aa',
+                '0f0c3e52-0000-4000-8000-0000000000bb', 1999 FROM tracks",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
     let identified = json!({
         "recording_id": "0f0c3e52-0000-4000-8000-000000000001",
         "release_id": null,

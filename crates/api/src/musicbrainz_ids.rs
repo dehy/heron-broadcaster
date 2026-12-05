@@ -41,7 +41,10 @@ pub async fn load(
                 t.musicbrainz_artist_id AS artist_id, a.wikidata_id AS artist_wikidata_id,
                 COALESCE(mb.first_release_year, t.year) AS first_release_year
          FROM tracks t
+         -- Details of an earlier match are not the track's any more.
          LEFT JOIN track_musicbrainz mb ON mb.track_id = t.id
+             AND mb.recording_id = t.musicbrainz_recording_id
+             AND mb.release_id = t.musicbrainz_release_id
          LEFT JOIN musicbrainz_artists a ON a.mbid = t.musicbrainz_artist_id
          WHERE COALESCE(t.musicbrainz_recording_id, t.musicbrainz_release_id,
                         t.musicbrainz_release_group_id, t.musicbrainz_artist_id) IS NOT NULL
