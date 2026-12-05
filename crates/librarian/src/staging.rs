@@ -287,6 +287,8 @@ impl Stager {
         })
         .await?;
 
+        // Why identification failed: kept when a search by tags follows.
+        let mut failed = None;
         let identified = match identifier {
             None => vec![None; reads.len()],
             Some(identifier) => {
@@ -317,6 +319,7 @@ impl Stager {
                         tracing::warn!(group, %error, "identification keeps failing, the files need review");
                         self.retries.remove(&group);
                         let reason = format!("identification failed: {error}");
+                        failed = Some(reason.clone());
                         vec![
                             Some(Identified::Review {
                                 reason,
@@ -359,7 +362,7 @@ impl Stager {
                         score: Some(score),
                         recording_mbid: Some(recording_mbid),
                         release_mbid: Some(release_mbid),
-                        candidates: candidates_list(&candidates),
+                        candidates: candidates_list(&import::best(candidates)),
                     },
                     import::merge(*tags, &own),
                 ),
@@ -370,7 +373,7 @@ impl Stager {
                         score: candidates.iter().map(|c| c.score).reduce(f64::max),
                         recording_mbid: None,
                         release_mbid: None,
-                        candidates: candidates_list(&candidates),
+                        candidates: candidates_list(&import::best(candidates)),
                     },
                     own.clone(),
                 ),
@@ -382,8 +385,15 @@ impl Stager {
                 identification.status,
                 StagedIdentificationStatus::Identified | StagedIdentificationStatus::Off
             ) && identification.candidates.is_empty()
-                && let Some(Ok(searched)) = search(searcher, &apply_edits(&own, &edits), &[]).await
+                && let Some(Ok(mut searched)) =
+                    search(searcher, &apply_edits(&own, &edits), &[]).await
             {
+                if let Some(failed) = &failed {
+                    searched.reason = Some(match searched.reason {
+                        Some(found) => format!("{failed}; {found}"),
+                        None => failed.clone(),
+                    });
+                }
                 identification = searched;
             }
 

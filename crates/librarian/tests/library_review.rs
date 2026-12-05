@@ -196,11 +196,29 @@ async fn the_library_is_identified_then_looked_up_again() {
         .await
         .unwrap();
 
-    // Never identified, without a key: searched by its title and artist.
-    let done = heron_librarian::library_review::identify_library(pool, None, &searcher, 10)
+    // Never identified, with a key AcoustID refuses: searched by its title
+    // and artist, as without a key.
+    let print = heron_analysis::fingerprint_file(&roots.library.join("never.wav"))
+        .unwrap()
+        .unwrap();
+    sqlx::query("INSERT INTO track_fingerprints (track_id, chromaprint) VALUES (?, ?)")
+        .bind(never)
+        .bind(print.as_bytes())
+        .execute(pool)
         .await
         .unwrap();
+    sqlx::query("UPDATE tracks SET duration_ms = 3000 WHERE id = ?")
+        .bind(never)
+        .execute(pool)
+        .await
+        .unwrap();
+    let refused = Identifier::new(mock.endpoints(), "not-a-key".into(), 0.9).unwrap();
+    let done =
+        heron_librarian::library_review::identify_library(pool, Some(&refused), &searcher, 10)
+            .await
+            .unwrap();
     assert_eq!(done, 1);
+    assert_eq!(mock.requests(common::Service::AcoustId).len(), 1);
     let (status, _, candidates) = identification(pool, never).await;
     assert_eq!(status, "needs_review");
     assert_eq!(albums(&candidates), [("Album", "first")]);

@@ -291,6 +291,30 @@ async fn a_match_previewed_fixed_then_reviewed_again() {
     assert_eq!(result["applied"]["album"], "Album 8");
     assert_eq!(snapshot(library), before, "a preview changes nothing");
 
+    // Queued while the review module is turned off: refused.
+    sqlx::query("INSERT INTO settings (name, value) VALUES ('modules', '{\"review\": false}')")
+        .execute(pool)
+        .await
+        .unwrap();
+    let request = TaskRequest::ReviewPreview {
+        track_id,
+        release_id: album.release_id.clone(),
+        recording_id: recording.clone(),
+        disc: Some(1),
+        track: Some(2),
+    };
+    let refused = ask(pool, &request).await;
+    let (status, _, error) = run(&runner, pool, refused).await;
+    assert_eq!(status, "failed");
+    assert_eq!(
+        error.as_deref(),
+        Some("the to organize module is turned off")
+    );
+    sqlx::query("DELETE FROM settings WHERE name = 'modules'")
+        .execute(pool)
+        .await
+        .unwrap();
+
     // Applied with a fix on top.
     let apply = |fixes| TaskRequest::ReviewApply {
         track_id,

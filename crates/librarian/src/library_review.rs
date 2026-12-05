@@ -88,7 +88,8 @@ type Unidentified = (
 
 /// Identifies up to `limit` tracks never identified. `by_sound` is set
 /// with the station's AcoustID key. Stops at the first lookup that fails,
-/// to try again later.
+/// to try again later, unless it never can: a key AcoustID refuses leaves
+/// the search by tags, a search MusicBrainz refuses is kept to review.
 pub async fn identify_library(
     pool: &MySqlPool,
     by_sound: Option<&Identifier>,
@@ -106,6 +107,7 @@ pub async fn identify_library(
     .bind(limit)
     .fetch_all(pool)
     .await?;
+    let mut by_sound = by_sound;
     let mut done = 0;
     for (track_id, title, artist, album, duration_ms, chromaprint) in due {
         if task_waiting(pool).await? {
@@ -120,6 +122,10 @@ pub async fn identify_library(
             };
             match identifier.identify(&[file]).await {
                 Ok(mut identified) => found = identified.pop(),
+                Err(error) if error.is_permanent() => {
+                    tracing::warn!(%error, "AcoustID refuses the key: library tracks searched by their tags");
+                    by_sound = None;
+                }
                 Err(error) => {
                     tracing::warn!(track_id, %error, "cannot identify a library track");
                     break;
@@ -141,14 +147,14 @@ pub async fn identify_library(
                 score: Some(score),
                 recording: Some(recording_mbid),
                 release: Some(release_mbid),
-                candidates,
+                candidates: crate::import::best(candidates),
             },
             Some(Identified::Review { reason, candidates }) if !candidates.is_empty() => Row {
                 score: candidates.iter().map(|c| c.score).reduce(f64::max),
                 reason,
                 recording: None,
                 release: None,
-                candidates,
+                candidates: crate::import::best(candidates),
             },
             _ => match by_tags(
                 searcher,
@@ -160,13 +166,20 @@ pub async fn identify_library(
             .await
             {
                 Ok(row) => row,
+                Err(error) if error.is_permanent() => Row {
+                    reason: format!("cannot search MusicBrainz: {error}"),
+                    score: None,
+                    recording: None,
+                    release: None,
+                    candidates: Vec::new(),
+                },
                 Err(error) => {
                     tracing::warn!(track_id, %error, "cannot search MusicBrainz for a library track");
                     break;
                 }
             },
         };
-        save(pool, track_id, &row).await?;
+        save(pool, track_id, &row, false).await?;
         done += 1;
     }
     if done > 0 {
@@ -231,17 +244,30 @@ async fn by_tags(
     })
 }
 
-async fn save(pool: &MySqlPool, track_id: u64, row: &Row) -> Result<(), sqlx::Error> {
+/// Saves what an identification found. Only a search asked for replaces
+/// what the track has: an operator may have kept or accepted it while a
+/// background lookup was waiting on the network.
+async fn save(
+    pool: &MySqlPool,
+    track_id: u64,
+    row: &Row,
+    replace: bool,
+) -> Result<(), sqlx::Error> {
     let candidates = crate::import::candidates_json(&row.candidates).map(|json| json.to_string());
-    sqlx::query(
+    sqlx::query(if replace {
         "INSERT INTO track_identifications
              (track_id, status, reason, score, recording_mbid, release_mbid, candidates)
          VALUES (?, 'needs_review', ?, ?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE status = 'needs_review', reason = VALUES(reason),
              score = VALUES(score), recording_mbid = VALUES(recording_mbid),
              release_mbid = VALUES(release_mbid), candidates = VALUES(candidates),
-             look_again_at = NULL",
-    )
+             look_again_at = NULL"
+    } else {
+        "INSERT INTO track_identifications
+             (track_id, status, reason, score, recording_mbid, release_mbid, candidates)
+         VALUES (?, 'needs_review', ?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE track_id = track_id"
+    })
     .bind(track_id)
     .bind(&row.reason)
     .bind(row.score)
@@ -267,7 +293,7 @@ pub async fn search_track(
     let row = by_tags(searcher, Some(title), Some(artist), album, kinds)
         .await
         .map_err(|error| format!("cannot search MusicBrainz: {error}"))?;
-    save(pool, track_id, &row)
+    save(pool, track_id, &row, true)
         .await
         .map_err(|error| error.to_string())?;
     Ok(serde_json::json!({ "candidates": row.candidates.len() }))

@@ -340,13 +340,21 @@ pub(crate) fn merge(identified: Tags, own: &Tags) -> Tags {
     }
 }
 
+/// The releases AcoustID gives worth showing: the best ones. A search keeps
+/// all it finds, an album's whole tracklist included.
+pub(crate) fn best(mut candidates: Vec<Candidate>) -> Vec<Candidate> {
+    candidates.sort_by(|a, b| b.score.total_cmp(&a.score));
+    candidates.truncate(MAX_CANDIDATES);
+    candidates
+}
+
 pub(crate) fn candidates_json(candidates: &[Candidate]) -> Option<serde_json::Value> {
     if candidates.is_empty() {
         return None;
     }
     let mut sorted: Vec<&Candidate> = candidates.iter().collect();
     sorted.sort_by(|a, b| b.score.total_cmp(&a.score));
-    serde_json::to_value(sorted.into_iter().take(MAX_CANDIDATES).collect::<Vec<_>>()).ok()
+    serde_json::to_value(sorted).ok()
 }
 
 /// The installation's modules (`docs/modules.md`): what is not stored is on.
@@ -427,4 +435,26 @@ fn now_us() -> i64 {
         .map_or(0, |since| {
             i64::try_from(since.as_micros()).unwrap_or(i64::MAX)
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn acoustid_keeps_its_best_candidates_a_search_keeps_all() {
+        let found: Vec<Candidate> = (0..30)
+            .map(|i| Candidate {
+                score: f64::from(i),
+                ..Candidate::default()
+            })
+            .collect();
+        let best = best(found.clone());
+        assert_eq!(best.len(), MAX_CANDIDATES);
+        assert_eq!(best[0].score, 29.0);
+        let all = candidates_json(&found).unwrap();
+        assert_eq!(all.as_array().unwrap().len(), 30);
+        assert_eq!(all[0]["score"], 29.0);
+        assert!(candidates_json(&[]).is_none());
+    }
 }

@@ -217,6 +217,7 @@ impl TaskRunner {
                 disc,
                 track,
             } => {
+                self.module_on(Module::Review).await?;
                 let choice = Choice {
                     track_id: *track_id,
                     release_id: release_id.clone(),
@@ -234,6 +235,7 @@ impl TaskRunner {
                 album,
                 kinds,
             } => {
+                self.module_on(Module::Review).await?;
                 crate::library_review::search_track(
                     &self.pool,
                     &self.musicbrainz()?,
