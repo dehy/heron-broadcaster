@@ -69,6 +69,26 @@ describe("To do", () => {
     );
   });
 
+  it("lists the damaged files a page at a time", async () => {
+    chooseStation(1);
+    answer({
+      "GET /api/v1/stations/{id}/modules": { on: { cover_art: true, review: true } },
+      "GET /api/v1/library/todo": { to_identify: 0, no_intro: 0, no_hook: 0, no_cover: 0, damaged: 120 },
+      "GET /api/v1/tracks": { items: [SONG], total: 120 },
+    });
+    renderApp(<ToDo />);
+    fireEvent.click(await screen.findByRole("button", { name: new RegExp(`^${t("todo.tab.damaged")}`) }));
+    await screen.findByRole("link", { name: /Song/ });
+    fireEvent.click(screen.getByRole("button", { name: t("library.nextPage") }));
+    await waitFor(() =>
+      expect(sent("GET /api/v1/tracks").map((call) => (call.options as TracksQuery).params.query)).toContainEqual({
+        filter: "damaged",
+        limit: 50,
+        offset: 50,
+      }),
+    );
+  });
+
   it("narrows the lists to a song category", async () => {
     show();
     fireEvent.click(tab("todo.tab.hooks"));

@@ -122,7 +122,7 @@ function MissingSongs({
   trackTab?: "details";
 }>) {
   const { search } = useLocation();
-  const page = Math.max(0, Number(search.get("page") ?? 0) || 0);
+  const page = usePage();
   const sort: MissingSort = search.get("sort") === "title" ? "title" : "artist";
   const desc = search.get("desc") === "true";
   const category = Number(search.get("category")) || undefined;
@@ -153,7 +153,6 @@ function MissingSongs({
   });
   const items = songs.data?.items ?? [];
   const total = songs.data?.total ?? 0;
-  const pages = Math.max(1, Math.ceil(total / PAGE));
   const href = (id: number) => (trackTab ? `/library/${id}?tab=${trackTab}` : `/library/${id}`);
   return (
     <Card flush>
@@ -232,32 +231,51 @@ function MissingSongs({
           </table>
         </div>
       )}
-      {total > PAGE && (
-        <div className="pager">
-          <button
-            type="button"
-            className="btn small"
-            disabled={page === 0}
-            onClick={() => setSearch({ page: page - 1 || undefined })}
-          >
-            {t("library.previous")}
-          </button>
-          <span className="muted small num">
-            {t("library.page", { page: page + 1, pages })} · {t("common.tracks", { count: total })}
-          </span>
-          <button
-            type="button"
-            className="btn small"
-            disabled={page + 1 >= pages}
-            onClick={() => setSearch({ page: page + 1 })}
-          >
-            {t("library.nextPage")}
-          </button>
-        </div>
-      )}
+      <Pager page={page} total={total} />
     </Card>
   );
 }
+
+/** The buttons to move between the pages of the URL's `page`. */
+function Pager({ page, total }: Readonly<{ page: number; total: number }>) {
+  const pages = Math.max(1, Math.ceil(total / PAGE));
+  if (total <= PAGE) {
+    return null;
+  }
+  return (
+    <div className="pager">
+      <button
+        type="button"
+        className="btn small"
+        disabled={page === 0}
+        onClick={() => setSearch({ page: page - 1 || undefined })}
+      >
+        {t("library.previous")}
+      </button>
+      <span className="muted small num">
+        {t("library.page", { page: page + 1, pages })} · {t("common.tracks", { count: total })}
+      </span>
+      <button
+        type="button"
+        className="btn small"
+        disabled={page + 1 >= pages}
+        onClick={() => setSearch({ page: page + 1 })}
+      >
+        {t("library.nextPage")}
+      </button>
+    </div>
+  );
+}
+
+/** The URL's page number, from 0. */
+function usePage(): number {
+  const { search } = useLocation();
+  return Math.max(0, Number(search.get("page") ?? 0) || 0);
+}
+
+/** The tracks a review goes through, as they were when it opened: the list
+ * refreshes as tracks are reviewed, the review keeps its order. */
+type Reviewing = { queue: number[]; start: number } | null;
 
 // Covers to check ------------------------------------------------------------
 
@@ -333,10 +351,13 @@ function CoverAlbum({ album }: Readonly<{ album: Schemas["CandidateAlbum"] }>) {
 /** Damaged files of the library, reviewed one after another. */
 function DamagedTracks() {
   const canEdit = useCan("operator");
-  const [reviewing, setReviewing] = useState<number | null>(null);
+  const page = usePage();
+  const [reviewing, setReviewing] = useState<Reviewing>(null);
   const tracks = useQuery({
-    queryKey: ["tracks", "damaged"],
-    queryFn: () => unwrap(api.GET("/api/v1/tracks", { params: { query: { filter: "damaged", limit: 200 } } })),
+    queryKey: ["tracks", "damaged", page],
+    queryFn: () =>
+      unwrap(api.GET("/api/v1/tracks", { params: { query: { filter: "damaged", limit: PAGE, offset: page * PAGE } } })),
+    placeholderData: keepPreviousData,
   });
   if (tracks.isPending) {
     return <Loading />;
@@ -359,7 +380,7 @@ function DamagedTracks() {
           {t("todo.damagedIntro", { count: tracks.data.total })}
         </p>
         {canEdit && (
-          <button type="button" className="btn small primary" onClick={() => setReviewing(0)}>
+          <button type="button" className="btn small primary" onClick={() => setReviewing({ queue: ids, start: 0 })}>
             <Icon name="check" size={14} /> {t("buffer.review.action")}
           </button>
         )}
@@ -368,12 +389,15 @@ function DamagedTracks() {
         <ul className="review-list" style={{ maxHeight: "none", border: 0 }}>
           {tracks.data.items.map((track, at) => (
             <li key={track.id}>
-              <TrackRow track={track} onOpen={canEdit ? () => setReviewing(at) : undefined} />
+              <TrackRow track={track} onOpen={canEdit ? () => setReviewing({ queue: ids, start: at }) : undefined} />
             </li>
           ))}
         </ul>
+        <Pager page={page} total={tracks.data.total} />
       </Card>
-      {reviewing !== null && <LibraryReviewDialog queue={ids} start={reviewing} onClose={() => setReviewing(null)} />}
+      {reviewing && (
+        <LibraryReviewDialog queue={reviewing.queue} start={reviewing.start} onClose={() => setReviewing(null)} />
+      )}
     </div>
   );
 }
@@ -406,7 +430,7 @@ function TrackRow({
 
 function Identifications() {
   const canEdit = useCan("operator");
-  const [reviewing, setReviewing] = useState<number | null>(null);
+  const [reviewing, setReviewing] = useState<Reviewing>(null);
   const review = useQuery({
     queryKey: ["review"],
     queryFn: () => unwrap(api.GET("/api/v1/library/review", { params: { query: { limit: 50 } } })),
@@ -426,6 +450,7 @@ function Identifications() {
       </Card>
     );
   }
+  const ids = review.data.items.map((item) => item.track.id);
   return (
     <div className="stack">
       <div className="row between">
@@ -433,7 +458,7 @@ function Identifications() {
           {t("review.intro", { count: review.data.total })}
         </p>
         {canEdit && (
-          <button type="button" className="btn small primary" onClick={() => setReviewing(0)}>
+          <button type="button" className="btn small primary" onClick={() => setReviewing({ queue: ids, start: 0 })}>
             <Icon name="check" size={14} /> {t("buffer.review.action")}
           </button>
         )}
@@ -442,17 +467,16 @@ function Identifications() {
         <ul className="review-list" style={{ maxHeight: "none", border: 0 }}>
           {review.data.items.map((item, at) => (
             <li key={item.track.id}>
-              <TrackRow track={item.track} onOpen={canEdit ? () => setReviewing(at) : undefined} />
+              <TrackRow
+                track={item.track}
+                onOpen={canEdit ? () => setReviewing({ queue: ids, start: at }) : undefined}
+              />
             </li>
           ))}
         </ul>
       </Card>
-      {reviewing !== null && (
-        <LibraryReviewDialog
-          queue={review.data.items.map((item) => item.track.id)}
-          start={reviewing}
-          onClose={() => setReviewing(null)}
-        />
+      {reviewing && (
+        <LibraryReviewDialog queue={reviewing.queue} start={reviewing.start} onClose={() => setReviewing(null)} />
       )}
     </div>
   );

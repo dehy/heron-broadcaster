@@ -831,7 +831,8 @@ function TrackBanners({
 }>) {
   const trashOn = useModule("trash");
   const reviewOn = useModule("review");
-  const canEdit = useCan("operator");
+  // The review routes answer 404 while the module is off.
+  const canReview = useCan("operator") && reviewOn;
   const [reviewing, setReviewing] = useState(false);
   const damage: Record<string, PlainKey> = {
     broken_seek_table: "buffer.flag.seekTable",
@@ -843,14 +844,14 @@ function TrackBanners({
       {track.damage.length > 0 && (
         <Banner kind="bad">
           {t("track.damaged", { damage: track.damage.map((flag) => t(damage[flag] ?? "buffer.flag.damaged")).join(", ") })}{" "}
-          {canEdit && (
+          {canReview && (
             <button type="button" className="link-button" onClick={() => setReviewing(true)}>
               {t("buffer.review.action")}
             </button>
           )}
         </Banner>
       )}
-      {canEdit && track.damage.length === 0 && track.identification?.status !== "needs_review" && !deleted && (
+      {canReview && track.damage.length === 0 && track.identification?.status !== "needs_review" && !deleted && (
         <div className="row" style={{ justifyContent: "flex-end" }}>
           <button type="button" className="btn small" onClick={() => setReviewing(true)}>
             <Icon name="check" size={14} /> {t("track.reviewMb")}
@@ -886,7 +887,7 @@ function TrackBanners({
         <Banner kind="warn">
           {rich("track.needsReview", {
             reason: track.identification.reason,
-            link: canEdit ? (
+            link: canReview ? (
               <button type="button" className="link-button" onClick={() => setReviewing(true)}>
                 {t("track.reviewIt")}
               </button>

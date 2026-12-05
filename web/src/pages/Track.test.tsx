@@ -4,6 +4,7 @@
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { t } from "../i18n";
+import { ALL_ON } from "../lib/modules";
 import { chooseStation } from "../lib/station";
 import { answer, browserStubs, lenient, renderApp, sent, user } from "../test/render";
 import { Track, annotations, effectiveCues, mixOf as realMixOf } from "./Track";
@@ -78,9 +79,10 @@ const CARDS = {
   "GET /api/v1/tracks/{id}/plays/grid": { time_zone: "UTC", today: "2026-11-05", days: [], hours_from: "2026-10-07", hours: [] },
 };
 
-function page(track: Record<string, unknown> = TRACK, role: "viewer" | "operator" = "operator") {
+function page(track: Record<string, unknown> = TRACK, role: "viewer" | "operator" = "operator", more = {}) {
   answer(
     lenient({
+      ...more,
       "GET /api/v1/tracks/{id}": track,
       "GET /api/v1/stations/{station_id}/settings/playout": SETTINGS,
       "GET /api/v1/tracks/{id}/waveform": { interval_ms: 100, floor_db: -60, peaks: "" },
@@ -136,6 +138,16 @@ describe("Track", () => {
   it("asks to review a track that needs it", async () => {
     page({ ...TRACK, identification: { status: "needs_review", reason: "two releases" } });
     expect(await screen.findByText(t("track.reviewIt"))).toBeTruthy();
+  });
+
+  it("offers no review while the review module is off", async () => {
+    const off = { ...ALL_ON, review: false };
+    page({ ...TRACK, damage: ["damaged_audio"] }, "operator", {
+      "GET /api/v1/stations/{id}/modules": { installation: off, station: off, on: off },
+    });
+    expect(await screen.findByText(t("track.damaged", { damage: t("buffer.flag.damaged") }))).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText(t("buffer.review.action"))).toBeNull());
+    expect(screen.queryByText(t("track.reviewMb"))).toBeNull();
   });
 
   it("queues the track next", async () => {
