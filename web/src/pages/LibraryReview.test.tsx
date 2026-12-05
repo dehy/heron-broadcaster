@@ -94,8 +94,8 @@ const button = (text: string) =>
   screen.getByRole("button", { name: new RegExp(`^\\W*${escaped(text)}`) }) as HTMLButtonElement;
 const press = (key: string) => fireEvent.keyDown(document.body, { key });
 const bodies = (route: string) => sent(route).map((call) => (call.options as Options).body);
-const albumCell = () =>
-  screen.findByRole("textbox", { name: t("buffer.review.importedAs", { field: t("buffer.tag.album") }) }) as Promise<HTMLInputElement>;
+const albumCell = async () =>
+  (await screen.findByRole("textbox", { name: t("buffer.review.importedAs", { field: t("buffer.tag.album") }) })) as HTMLInputElement;
 
 describe("LibraryReviewDialog", () => {
   it("keeps the match a track has, as it is", async () => {
