@@ -2340,13 +2340,117 @@ async fn web_ui_routes() {
         )
         .await;
     assert_eq!(status, StatusCode::CONFLICT, "already being applied");
+    // Fixes on top of a release: only the tags a match gives, not too long.
+    for fixes in [json!({"genre": "Rock"}), json!({"title": "x".repeat(501)})] {
+        let (status, refused) = admin
+            .send(
+                Method::POST,
+                &format!("/tracks/{track}/review/apply"),
+                json!({"release_id": "rel", "recording_id": "rec", "fixes": fixes}),
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+    }
+
+    // A preview of the tags a release gives, written nowhere.
+    let preview = format!("/tracks/{track}/review/preview");
+    let (status, _) = admin
+        .send(
+            Method::POST,
+            &preview,
+            json!({"release_id": "other", "recording_id": "rec"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, _) = admin
+        .send(
+            Method::POST,
+            "/tracks/999999/review/preview",
+            json!({"release_id": "rel", "recording_id": "rec"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "no releases to pick from");
+    let (status, previewing) = admin
+        .send(
+            Method::POST,
+            &preview,
+            json!({"release_id": "rel", "recording_id": "rec"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{previewing}");
+    // Its result, as the librarian writes it.
+    sqlx::query("UPDATE library_tasks SET status = 'done', result = ? WHERE id = ?")
+        .bind(json!({"own": {"title": "Track 1"}, "applied": {"title": "Song"}}).to_string())
+        .bind(previewing["id"].as_u64().unwrap())
+        .execute(pool)
+        .await
+        .unwrap();
+    let previewed = viewer
+        .get(&format!("/library/tasks/{}", previewing["id"]))
+        .await;
+    assert_eq!(
+        previewed["preview"]["own"]["title"], "Track 1",
+        "{previewed}"
+    );
+    assert_eq!(previewed["preview"]["applied"]["title"], "Song");
+
+    // A search on MusicBrainz, by title and artist, on the kinds asked.
+    let search = format!("/tracks/{track}/review/search");
+    let song = json!({"title": "Song", "artist": "Artist 1"});
+    let (status, _) = viewer.send(Method::POST, &search, song.clone()).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = admin
+        .send(
+            Method::POST,
+            &search,
+            json!({"title": " ", "artist": "Artist 1"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, _) = admin
+        .send(Method::POST, "/tracks/999999/review/search", song)
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, searching) = admin
+        .send(
+            Method::POST,
+            &search,
+            json!({"title": " Song ", "artist": "Artist 1", "album": " ",
+                   "kinds": ["live", "studio", "live"]}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{searching}");
+    assert_eq!(searching["request"]["title"], "Song");
+    assert_eq!(searching["request"]["kinds"], json!(["studio", "live"]));
+    assert!(searching["request"]["album"].is_null(), "{searching}");
+
+    // The check of the library's files, started again by an operator.
+    let integrity = viewer.get("/library/integrity").await;
+    assert!(integrity["tracks"].as_u64().unwrap() >= 1, "{integrity}");
+    let (status, _) = viewer
+        .request(Method::POST, "/library/integrity", None)
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, again) = admin
+        .request(Method::POST, "/library/integrity", None)
+        .await;
+    assert_eq!(
+        (status, again["checked"].as_u64(), again["damaged"].as_u64()),
+        (StatusCode::OK, Some(0), Some(0))
+    );
+
     let keep = format!("/tracks/{track}/review/keep");
     let (status, _) = viewer.request(Method::POST, &keep, None).await;
     assert_eq!(status, StatusCode::FORBIDDEN);
     let (status, _) = admin.request(Method::POST, &keep, None).await;
     assert_eq!(status, StatusCode::NO_CONTENT);
+    // Keeping its tags again changes nothing; any track can be kept.
     let (status, _) = admin.request(Method::POST, &keep, None).await;
-    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _) = admin
+        .request(Method::POST, "/tracks/999999/review/keep", None)
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
     assert_eq!(viewer.get("/library/review").await["total"], 0);
     station.stop().await;
 }
@@ -3613,6 +3717,49 @@ async fn uploads_wait_in_the_buffer_zone_until_imported() {
         )
         .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "not a candidate");
+    // A search on MusicBrainz needs a title and an artist; the librarian
+    // runs it, the file waits meanwhile.
+    let choice = format!("/staging/files/{broken_id}/choice");
+    let (status, _) = admin
+        .send(
+            Method::POST,
+            &choice,
+            json!({"kind": "search", "title": "Song", "artist": " "}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, searching) = admin
+        .send(
+            Method::POST,
+            &choice,
+            json!({"kind": "search", "title": " Song ", "artist": "The Band", "album": " ",
+                   "kinds": ["live", "studio", "live"]}),
+        )
+        .await;
+    assert_eq!(
+        (status, searching["status"].as_str()),
+        (StatusCode::OK, Some("identifying")),
+        "{searching}"
+    );
+    let asked: String =
+        sqlx::query_scalar("SELECT CAST(choice AS CHAR) FROM staged_files WHERE id = ?")
+            .bind(broken_id)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+    let asked: Value = serde_json::from_str(&asked).unwrap();
+    assert_eq!(
+        (&asked["title"], &asked["kinds"]),
+        (&json!("Song"), &json!(["studio", "live"])),
+        "{asked}"
+    );
+    assert!(asked["album"].is_null(), "{asked}");
+    // Back as it was, for what follows.
+    sqlx::query("UPDATE staged_files SET status = 'ready', choice = NULL WHERE id = ?")
+        .bind(broken_id)
+        .execute(pool)
+        .await
+        .unwrap();
 
     // Prepared for when they are imported.
     let (_, gold) = admin
@@ -4083,6 +4230,40 @@ async fn webhooks_report_track_changes_and_public_endpoints_answer_anyone() {
     let admin = station.signed_in("admin").await;
     let viewer = station.signed_in("viewer").await;
     let (mut received, receiver) = webhook_receiver().await;
+    // Identified tracks: their MusicBrainz identifiers go with them.
+    let pool = &station.db.pool;
+    sqlx::query(
+        "UPDATE tracks SET musicbrainz_recording_id = '0f0c3e52-0000-4000-8000-000000000001',
+             musicbrainz_release_group_id = '0f0c3e52-0000-4000-8000-000000000002',
+             musicbrainz_artist_id = '0f0c3e52-0000-4000-8000-000000000003', year = 1977",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO musicbrainz_artists (mbid, wikidata_id)
+         VALUES ('0f0c3e52-0000-4000-8000-000000000003', 'Q15862')",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+    // Details of an earlier match, not fetched again yet: left out.
+    sqlx::query(
+        "INSERT INTO track_musicbrainz (track_id, release_id, recording_id, first_release_year)
+         SELECT id, '0f0c3e52-0000-4000-8000-0000000000aa',
+                '0f0c3e52-0000-4000-8000-0000000000bb', 1999 FROM tracks",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+    let identified = json!({
+        "recording_id": "0f0c3e52-0000-4000-8000-000000000001",
+        "release_id": null,
+        "release_group_id": "0f0c3e52-0000-4000-8000-000000000002",
+        "artist_id": "0f0c3e52-0000-4000-8000-000000000003",
+        "artist_wikidata_id": "Q15862",
+        "first_release_year": 1977,
+    });
 
     let (status, created) = admin
         .send(
@@ -4186,6 +4367,7 @@ async fn webhooks_report_track_changes_and_public_endpoints_answer_anyone() {
             at - event_at
         );
         assert_eq!(headers["x-heron-event"], payload["event"].as_str().unwrap());
+        assert_eq!(payload["track"]["musicbrainz"], identified, "{payload}");
         reported.push((payload["event"].as_str().unwrap().to_owned(), event_at));
     }
     for change in &expected {
@@ -4264,6 +4446,21 @@ async fn webhooks_report_track_changes_and_public_endpoints_answer_anyone() {
     check_public_endpoints(station.api).await;
     let anyone = reqwest::Client::new();
     let base = format!("http://{}/api/v1/public", station.api);
+    for (path, found) in [
+        ("now-playing", "/now/musicbrainz"),
+        ("history", "/0/musicbrainz"),
+        ("queue", "/upcoming/0/musicbrainz"),
+    ] {
+        let answer: Value = anyone
+            .get(format!("{base}/{path}"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(answer.pointer(found), Some(&identified), "{path}: {answer}");
+    }
 
     // Editing a webhook keeps its secret; a new one replaces it.
     let edited = json!({"name": "Website", "url": format!("http://{receiver}/json"),
@@ -10188,7 +10385,7 @@ async fn to_do_lists_the_songs_missing_an_intro_a_hook_or_a_cover() {
     .unwrap();
     assert_eq!(
         viewer.get("/library/todo").await,
-        json!({"to_identify": 1, "no_intro": 1, "no_hook": 2, "no_cover": 2})
+        json!({"to_identify": 1, "damaged": 0, "no_intro": 1, "no_hook": 2, "no_cover": 2})
     );
 
     // A missing file, or a track in the trash, is not to do.
@@ -10204,7 +10401,7 @@ async fn to_do_lists_the_songs_missing_an_intro_a_hook_or_a_cover() {
         .unwrap();
     assert_eq!(
         viewer.get("/library/todo").await,
-        json!({"to_identify": 1, "no_intro": 0, "no_hook": 0, "no_cover": 0})
+        json!({"to_identify": 1, "damaged": 0, "no_intro": 0, "no_hook": 0, "no_cover": 0})
     );
 
     // Without cover art, no count of covers.
