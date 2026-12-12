@@ -113,6 +113,7 @@ pub enum Identified {
     },
 }
 
+#[derive(Clone)]
 pub struct Identifier {
     http: reqwest::Client,
     endpoints: Endpoints,

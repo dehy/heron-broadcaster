@@ -134,6 +134,8 @@ pub struct MockState {
     pub releases: HashMap<String, Value>,
     /// Release MBIDs with a front cover.
     pub covers: HashMap<String, Vec<u8>>,
+    /// When set, each cover waits for a permit before it is sent.
+    pub cover_gate: Option<Arc<tokio::sync::Semaphore>>,
     /// Artist MBID → MusicBrainz artist with its relationships.
     pub artists: HashMap<String, Value>,
     /// Release searches: a word of the query → MusicBrainz `releases`.
@@ -291,6 +293,10 @@ async fn cover(
     UrlPath(id): UrlPath<String>,
 ) -> Response {
     log(&state, Service::CoverArt, &headers);
+    let gate = state.lock().unwrap().cover_gate.clone();
+    if let Some(gate) = gate {
+        gate.acquire().await.unwrap().forget();
+    }
     match state.lock().unwrap().covers.get(&id) {
         Some(jpeg) => jpeg.clone().into_response(),
         None => StatusCode::NOT_FOUND.into_response(),

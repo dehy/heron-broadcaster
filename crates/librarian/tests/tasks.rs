@@ -166,6 +166,9 @@ async fn a_release_picked_on_the_review_screen() {
     state
         .covers
         .insert(album.release_id.clone(), b"\xff\xd8 cover".to_vec());
+    // The cover is held back until the review is done.
+    let gate = std::sync::Arc::new(tokio::sync::Semaphore::new(0));
+    state.cover_gate = Some(gate.clone());
     let mock = Mock::start(state).await;
     let runner = TaskRunner::new(pool.clone(), roots.clone(), mock.endpoints());
 
@@ -178,7 +181,10 @@ async fn a_release_picked_on_the_review_screen() {
         fixes: Default::default(),
     };
     let task = ask(pool, &pick).await;
-    let (status, result, error) = run(&runner, pool, task).await;
+    let (status, result, error) =
+        tokio::time::timeout(std::time::Duration::from_secs(10), run(&runner, pool, task))
+            .await
+            .expect("the review waits for the cover");
     assert_eq!(status, "done", "{error:?}");
     let report: BatchReport = serde_json::from_value(result.unwrap()).unwrap();
     assert_eq!(report.done, 1, "{report:?}");
@@ -201,7 +207,18 @@ async fn a_release_picked_on_the_review_screen() {
         .tags;
     assert_eq!(written.title.as_deref(), Some(title.as_str()));
     assert_eq!(written.album.as_deref(), Some("Album 7"));
-    assert!(library.join("Band 7/Album 7/cover.jpg").exists());
+    // Done without the cover, which follows in the background.
+    let cover = library.join("Band 7/Album 7/cover.jpg");
+    assert!(!cover.exists());
+    gate.add_permits(1);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !cover.exists() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the cover was never saved"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
 
     let undo = ask(
         pool,
