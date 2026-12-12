@@ -160,6 +160,8 @@ services:
       HERON_COVERS_DIR: /var/lib/heron/covers
       HERON_INCOMING_WATCH: ${HERON_LIBRARY_WATCH:-true}
       HERON_NICE: ${HERON_NICE:-10}
+      # Another MusicBrainz server (docs/library.md#another-musicbrainz-server).
+      HERON_MUSICBRAINZ_URL: ${HERON_MUSICBRAINZ_URL:-https://musicbrainz.org/ws/2}
     volumes:
       - ${HERON_MUSIC_DIR:-./data/music}:/music
       - ${HERON_INCOMING_FOLDER:-./data/incoming}:/incoming

@@ -12,6 +12,7 @@ What changed in each release of Heron. Before upgrading, read the release's note
 - **The library is identified in the background:** tracks never identified are identified a few at a time, by their fingerprint or a search, and wait on *To identify*; tracks not on MusicBrainz are searched again every 3 months. `identify_library` turns it off ([Library management – Identification](docs/library.md#identification)).
 - **Damaged files:** MP3 files with a broken seek table, damaged frames or glued together are found, in the library (*To do › Damaged files*, the track's page) and in the buffer zone ([Library management – Damaged files](docs/library.md#damaged-files)).
 - **Opus files** (Ogg Opus, mono and stereo) are analysed and played, decoded with libopus; until now every `.opus` file failed its analysis ([Import and analysis](docs/analysis.md#analyzer)).
+- **Another MusicBrainz server:** `HERON_MUSICBRAINZ_URL` points the librarian at a MusicBrainz mirror or a compatible server instead of musicbrainz.org, with a user and password in the address when it asks for one ([Library management – Another MusicBrainz server](docs/library.md#another-musicbrainz-server)).
 
 ### Changed
 
