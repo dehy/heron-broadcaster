@@ -150,6 +150,33 @@ describe("LibraryReviewDialog", () => {
     );
     fireEvent.click(button(t("buffer.review.acceptMatch")));
     await waitFor(() => expect(bodies("POST /api/v1/tracks/{id}/review/apply")).toHaveLength(1));
+    expect(await screen.findByText(t("buffer.review.applied", { track: "Hit", release: "live" }))).toBeTruthy();
+  });
+
+  it("says the cover follows when only cover.jpg is saved", async () => {
+    const onClose = show(track({ identification: { status: "needs_review", reason: "Close", release_mbid: "studio" } as never }), {
+      "GET /api/v1/settings/library": { write_tags: true, save_cover: true, embed_cover: false },
+    });
+    await albumCell();
+    fireEvent.click(button(t("buffer.review.acceptMatch")));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(
+      await screen.findByText(t("buffer.review.appliedCoverLater", { track: "Hit", release: "studio" })),
+    ).toBeTruthy();
+  });
+
+  it("says why an accepted release left the file as it was, and stays on the track", async () => {
+    const skipped = { batch_id: 3, done: 0, skipped: [{ path: "a.flac", reason: "the file is read-only" }] };
+    const onClose = show(track({ identification: { status: "needs_review", reason: "Close", release_mbid: "studio" } as never }), {
+      "GET /api/v1/library/tasks/{id}": (options: Options) =>
+        options.params?.path?.id === 50
+          ? { id: 50, status: "done", preview: { own: TAGS, applied: TAGS } }
+          : { id: options.params?.path?.id, status: "done", report: skipped },
+    });
+    await screen.findByText("Close");
+    fireEvent.click(button(t("buffer.review.acceptMatch")));
+    expect(await screen.findByText(t("buffer.review.notDone", { reason: "the file is read-only" }))).toBeTruthy();
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it("says when the preview failed, and tries again", async () => {

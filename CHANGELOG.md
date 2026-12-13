@@ -27,7 +27,7 @@ Never off air: what the queue reads can no longer stop the music ([Audio engine 
 - **Segmented choices have their frame again**, and the status bar's rows their padding: the style that takes the frame off labelled groups no longer covers theirs.
 - **The live monitor's panel opens above the page** instead of under the main column's cards.
 - **An invalid AcoustID key no longer holds a group for 3 minutes:** a refusal that trying again will not change sends the files to review at once, with the reason; a busy MusicBrainz is tried up to 6 times instead of 3 ([Library management – Identification](docs/library.md#identification)).
-- **Accepting a match no longer waits for its cover:** the track is retagged and filed at once, and the release's cover follows in the background, tried again when the Cover Art Archive fails. Before, a slow Cover Art Archive held the review window for up to 30 seconds, and a cover it failed to send was lost ([Library management – Identification](docs/library.md#identification)).
+- **Accepting a match no longer waits for its cover:** the track is retagged and filed at once, and the release's cover follows in the background, tried again when the Cover Art Archive fails. Before, a slow Cover Art Archive held the review window for up to 30 seconds, and a cover it failed to send was lost. The window now says what it is doing (not "Working out its tags" for every step), then what was done, or why the file was left as it was ([Library management – Identification](docs/library.md#identification)).
 
 ## 0.5.0 – 2026-11-16
 

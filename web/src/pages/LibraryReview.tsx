@@ -7,7 +7,7 @@
 
 import { type UseQueryResult, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type Dispatch, type ReactNode, type SetStateAction, useEffect, useRef, useState } from "react";
-import { type Schemas, api, unwrap } from "../api";
+import { type LibraryTask, type Schemas, api, unwrap } from "../api";
 import { useTask } from "../components/Task";
 import { Modal, useToast } from "../components/ui";
 import { type PlainKey, t } from "../i18n";
@@ -330,9 +330,10 @@ export function LibraryReviewDialog({
   const [fixes, setFixes] = useState<Fixes>({});
   const [tagsOpen, setTagsOpen] = useState(false);
   const [lastCategory, setLastCategory] = useState<number | null>(null);
-  // What the running task does once it is done.
+  // The running task, what it does, and what follows once it is done.
   const [taskId, setTaskId] = useState<number | null>(null);
-  const after = useRef<(() => void) | null>(null);
+  const [doing, setDoing] = useState("");
+  const after = useRef<((done: LibraryTask) => void) | null>(null);
   const task = useTask(taskId);
   const audio = useRef<HTMLAudioElement>(null);
 
@@ -379,14 +380,15 @@ export function LibraryReviewDialog({
     refresh();
     const then = after.current;
     after.current = null;
-    if (status === "done") {
-      then?.();
+    if (status === "done" && task.data) {
+      then?.(task.data);
     }
     // biome-ignore lint/correctness/useExhaustiveDependencies: once per finished task.
   }, [task.data?.status]);
 
-  /** Runs a library task, then `then` once it is done. */
-  const run = (started: Promise<Schemas["LibraryTask"]>, then?: () => void) => {
+  /** Runs a library task, saying what it does, then `then` once it is done. */
+  const run = (started: Promise<LibraryTask>, what: string, then?: (done: LibraryTask) => void) => {
+    setDoing(what);
     after.current = then ?? null;
     started.then((queued) => setTaskId(queued.id)).catch((error: unknown) => toast(String(error), true));
   };
@@ -399,6 +401,16 @@ export function LibraryReviewDialog({
     }
   };
   const move = (by: number) => setIndex((index + by + queue.length) % queue.length);
+  /** `then` unless heron-librarian left the file as it was: then why, and the track stays open. */
+  const unlessSkipped = (then: () => void) => (done: LibraryTask) => {
+    const why = done.report?.skipped[0]?.reason;
+    if (why) {
+      toast(t("buffer.review.notDone", { reason: why }), true);
+    } else {
+      then();
+    }
+  };
+  const name = track?.title ?? track?.path ?? "";
 
   const categorize = () => {
     if (track?.categories.length === 0 && lastCategory !== null) {
@@ -411,10 +423,18 @@ export function LibraryReviewDialog({
   const keeping = identified && current?.release_id === track?.identification?.release_mbid;
   const acceptMatch = () => {
     categorize();
-    if (!current || (keeping && Object.keys(fixes).length === 0)) {
+    if (!current) {
       next();
       return;
     }
+    const release = current.release_title ?? current.release_id;
+    if (keeping && Object.keys(fixes).length === 0) {
+      toast(t("buffer.review.matchKept", { track: name, release }));
+      next();
+      return;
+    }
+    // The cover is only waited for when it goes into the file.
+    const coverLater = library.data?.save_cover === true && library.data.embed_cover !== true;
     run(
       unwrap(
         api.POST("/api/v1/tracks/{id}/review/apply", {
@@ -422,7 +442,11 @@ export function LibraryReviewDialog({
           body: { release_id: current.release_id, recording_id: current.recording_id, fixes },
         }),
       ),
-      next,
+      t("buffer.review.applying"),
+      unlessSkipped(() => {
+        toast(t(coverLater ? "buffer.review.appliedCoverLater" : "buffer.review.applied", { track: name, release }));
+        next();
+      }),
     );
   };
   const runSearch = (wanted: AlbumKind[]) => {
@@ -439,6 +463,7 @@ export function LibraryReviewDialog({
           },
         }),
       ),
+      t("buffer.review.searching"),
     );
   };
   const keep = useAction(() => unwrap(api.POST("/api/v1/tracks/{id}/review/keep", { params: { path: { id } } })), {
@@ -450,15 +475,25 @@ export function LibraryReviewDialog({
     }
     categorize();
     const set = draftChanges(draft, draftOf(track));
-    const done = () => keep.mutate(undefined, { onSuccess: next });
+    const done = (said: string) =>
+      keep.mutate(undefined, {
+        onSuccess: () => {
+          toast(said);
+          next();
+        },
+      });
     if (Object.keys(set).length === 0) {
-      done();
+      done(t("buffer.review.tagsKept", { track: name }));
     } else if (library.data?.write_tags === false) {
       await unwrap(api.POST("/api/v1/tracks/tag-overrides", { body: { selection: { track_ids: [id] }, set } }));
       refresh();
-      done();
+      done(t("buffer.review.tagsSaved", { track: name }));
     } else {
-      run(unwrap(api.POST("/api/v1/tracks/tags", { body: { selection: { track_ids: [id] }, set } })), done);
+      run(
+        unwrap(api.POST("/api/v1/tracks/tags", { body: { selection: { track_ids: [id] }, set } })),
+        t("buffer.review.writingTags"),
+        unlessSkipped(() => done(t("buffer.review.tagsWritten", { track: name }))),
+      );
     }
   };
   const setCategory = async (value: string) => {
@@ -480,7 +515,7 @@ export function LibraryReviewDialog({
   };
   const discard = () => {
     setConfirming(false);
-    run(unwrap(api.POST("/api/v1/tracks/delete", { body: { track_ids: [id] } })), () => {
+    run(unwrap(api.POST("/api/v1/tracks/delete", { body: { track_ids: [id] } })), t("buffer.review.trashing"), () => {
       toast(t("buffer.review.trashed"));
       next();
     });
@@ -589,7 +624,7 @@ export function LibraryReviewDialog({
           />
           <DamageBanner flags={track.damage} text={t("buffer.review.damagedTextLibrary")} />
           <Banner banner={trackBanner(track, view)} />
-          {taskId === null ? body[view] : <Working text={t("buffer.review.working")} />}
+          {taskId === null ? body[view] : <Working text={task.data?.status === "pending" ? t("review.waiting") : doing} />}
           <CategorySelect
             value={track.categories[0]?.category_id ?? lastCategory ?? ""}
             disabled={busy}
