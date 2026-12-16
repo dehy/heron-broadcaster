@@ -129,18 +129,6 @@ pub async fn apply(
             "MusicBrainz does not list this recording on the release".into(),
         ));
     };
-    let cover = if settings.save_cover || settings.embed_cover {
-        identifier
-            .cover(&choice.release_id)
-            .await
-            .unwrap_or_else(|error| {
-                tracing::warn!(release = choice.release_id, %error, "cannot fetch the cover");
-                None
-            })
-    } else {
-        None
-    };
-
     let current = LibraryPath::from_stored(path);
     let absolute = current.resolve(&roots.library);
     let read = {
@@ -151,9 +139,20 @@ pub async fn apply(
     };
     let own: Tags = read.tags;
     let applied = crate::staging::apply_edits(&import::merge(identified, &own), &choice.fixes);
-    let embed = cover
-        .as_ref()
-        .filter(|_| settings.embed_cover && !read.has_cover);
+    // Embedding writes the cover into the file in this batch, so it waits
+    // for it; `cover.jpg` alone follows in the background.
+    let cover = if settings.embed_cover && !read.has_cover {
+        identifier
+            .cover(&choice.release_id)
+            .await
+            .unwrap_or_else(|error| {
+                tracing::warn!(release = choice.release_id, %error, "cannot fetch the cover");
+                None
+            })
+    } else {
+        None
+    };
+    let embed = cover.as_ref();
     let retag = (applied != own || embed.is_some()).then(|| Retag {
         change: TagChange::Tags {
             previous: Box::new(own.clone()),
@@ -204,14 +203,75 @@ pub async fn apply(
     .bind(choice.track_id)
     .execute(pool)
     .await?;
-    if settings.save_cover
-        && let (Some(jpeg), Some(dir)) = (&cover, to.resolve(&roots.library).parent())
-    {
-        import::save_cover(dir, jpeg);
-    }
     journal::finish_batch(pool, batch_id).await?;
     tracing::info!(track_id = choice.track_id, from = %current, %to, "release applied after review");
+    if settings.save_cover {
+        match cover {
+            Some(jpeg) => save_beside(pool, roots, choice.track_id, &jpeg).await,
+            None => save_cover_later(
+                pool.clone(),
+                roots.clone(),
+                identifier.clone(),
+                choice.release_id.clone(),
+                choice.track_id,
+            ),
+        }
+    }
     Ok(report)
+}
+
+/// Downloads of a reviewed track's cover, the first one included.
+const COVER_ATTEMPTS: u32 = 4;
+/// Wait before the second download; it doubles before each next one.
+const COVER_RETRY: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// Saves `release_id`'s front cover beside the track, in the background:
+/// the Cover Art Archive can take tens of seconds, which the review does
+/// not wait for. A failed download is tried again 1, 2 and 4 minutes
+/// later, as long as the librarian runs.
+fn save_cover_later(
+    pool: sqlx::MySqlPool,
+    roots: Roots,
+    identifier: Identifier,
+    release_id: String,
+    track_id: u64,
+) {
+    tokio::spawn(async move {
+        for attempt in 1..=COVER_ATTEMPTS {
+            match identifier.cover(&release_id).await {
+                Ok(Some(jpeg)) => return save_beside(&pool, &roots, track_id, &jpeg).await,
+                Ok(None) => return,
+                Err(error) => {
+                    tracing::warn!(release = release_id, attempt, %error, "cannot fetch the cover");
+                }
+            }
+            if attempt < COVER_ATTEMPTS {
+                tokio::time::sleep(COVER_RETRY * 2_u32.pow(attempt - 1)).await;
+            }
+        }
+    });
+}
+
+/// Saves `jpeg` as `cover.jpg` in the folder the track is in now (it may
+/// have moved since the review), unless one is there already.
+async fn save_beside(pool: &sqlx::MySqlPool, roots: &Roots, track_id: u64, jpeg: &[u8]) {
+    let path: Result<Option<String>, sqlx::Error> =
+        sqlx::query_scalar("SELECT path FROM tracks WHERE id = ? AND deleted_at IS NULL")
+            .bind(track_id)
+            .fetch_optional(pool)
+            .await;
+    match path {
+        Ok(Some(path)) => {
+            if let Some(dir) = LibraryPath::from_stored(path)
+                .resolve(&roots.library)
+                .parent()
+            {
+                import::save_cover(dir, jpeg);
+            }
+        }
+        Ok(None) => {}
+        Err(error) => tracing::warn!(track_id, %error, "cannot save the cover"),
+    }
 }
 
 /// Moves and re-tags the file. Hold the library lock. Returns its path.
