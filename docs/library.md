@@ -162,6 +162,16 @@ The whole library is looked up on request (*Settings*, or `POST /api/v1/library/
 
 **Artists:** each MusicBrainz artist the tracks carry is looked up once too (`artist/{mbid}?inc=url-rels`), with the releases and at the same rate, for its **Wikidata item** (`musicbrainz_artists`), which leads to the artist's Wikipedia articles and photo. An artist without a Wikidata link on MusicBrainz is saved without one; asking for every track looks every artist up again. Heron only keeps the item: it sends it to [other systems](api.md#webhooks) with the track's other identifiers, and shows it on the track's page.
 
+### Another MusicBrainz server
+
+The librarian asks musicbrainz.org. `HERON_MUSICBRAINZ_URL` points it at another server that answers MusicBrainz's web service: a MusicBrainz mirror, or a compatible server such as [Reprise](https://github.com/dehy/reprise). Give the service's root, ending with `/ws/2`:
+
+```sh
+HERON_MUSICBRAINZ_URL=http://musicbrainz-mirror:5000/ws/2
+```
+
+Identification, searches, the MusicBrainz details and the artists all go there, at the same pace. A server behind a password takes it in the address, `https://user:password@host/ws/2`: it is sent as HTTP basic authentication, not in the address. Percent-encode `@`, `:` and `/` in the user and the password.
+
 ## Cover art
 
 Heron keeps a copy of each track's cover, sized for display, and shows it in the web UI, the API, the public endpoints and webhooks. The audio files are never changed for it (`save_cover` and `embed_cover` are about imports, [above](#identification)).

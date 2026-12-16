@@ -112,8 +112,10 @@ struct Cli {
     #[arg(long, env = "HERON_ACOUSTID_URL", hide = true)]
     acoustid_url: Option<String>,
 
-    /// MusicBrainz web service root, ending with `/ws/2`.
-    #[arg(long, env = "HERON_MUSICBRAINZ_URL", hide = true)]
+    /// MusicBrainz web service root, ending with `/ws/2` (default
+    /// `https://musicbrainz.org/ws/2`): a mirror or a compatible server. A
+    /// `user:password@` in it is sent as basic authentication.
+    #[arg(long, env = "HERON_MUSICBRAINZ_URL", hide_env_values = true)]
     musicbrainz_url: Option<String>,
 
     /// Cover Art Archive root.
