@@ -252,11 +252,7 @@ docker compose cp heron-api:/var/lib/heron/covers/. data/covers/
 
 With Swarm, run `docker cp <heron-api container>:/var/lib/heron/covers/. data/covers/` on the API's node, and replace the volume with the folder in the stack file, in both services. The folder must belong to `HERON_LIBRARIAN_USER` (`chown -R` it if the copy was made as another user). Once the station shows its covers, remove the old volume (`docker volume rm <project>_covers`). A cover left behind shows the placeholder until the next scan or a restored configuration file brings it back ([Backups](backups.md)).
 
-### 0.4.0 to 0.5.0
-
-The upgrade is done on air with `scripts/upgrade.sh 0.5.0` (or `--swarm <stack> 0.5.0`): the handover protocol has not changed, so the 0.5.0 engine of each station takes over from the 0.4.0 one without a gap. There is no migration, and the deployment files have not changed.
-
-A few things to know:
+The [live monitor](web.md#live-monitor):
 
 - **The live monitor needs the new engine:** an engine from before it answers `WatchMonitor` with *unimplemented*, and the monitor says the engine is too old until it is upgraded too. Upgrade the engines with the API, as `scripts/upgrade.sh` does.
 - **Building from source** needs CMake (`cmake` on Debian) where the API is built: the API carries its own Opus encoder for the [live monitor](web.md#live-monitor). Nothing changes for the published images.
