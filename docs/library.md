@@ -69,6 +69,8 @@ The librarian then works out the tags and the path again. Confident matches and 
 
 **Prepare:** on a file, a selection or a group, set what its track gets once imported: categories (with a weight), labels, mood and sound code. Files can be prepared until their import starts. Preparing changes neither the library nor the file; it is kept with the file in the database (`staged_file_categories`, `staged_file_labels`, `staged_files.mood` and `sound_code`). The import gives the track all of it in the transaction that creates it, so no track is ever in the library without its preparation, even after a crash. Categories or labels deleted in the meantime are left out.
 
+**Replace a track's file:** a file flagged *In the library* or *Same recording* can replace its track's file instead of being imported, alone or in a selection: see [Replacing a track's file](#replacing-a-tracks-file).
+
 **Discard:** the file is removed from the buffer zone, with what it was prepared with. It never reached the library.
 
 **Finding imported tracks:** when an import ends, the Import music page links to its tracks in the library (`GET /tracks?batch_id=`). Their date added is the time of the import.
@@ -280,6 +282,32 @@ Tracks are deleted from the web UI (*Tracks* and a track's page; operators and a
 - Its analysis, categories, overrides, identification and history are kept, so **restoring** it (undoing the batch, from the *Trash* page) brings it back whole, its file back where it was. A path taken since is reported and that track stays in the trash.
 - After `trash_days` (30 by default), the librarian **purges** the trash (it looks once an hour): each track is deleted, then its file. Their plays keep their artist and title (`play_history.track_id` becomes NULL); restrictions on them go with them. Admins can also **empty the trash** at once (`empty_trash`). An interrupted purge leaves no track without its file: at worst a file waits in the trash for the next purge.
 
+## Replacing a track's file
+
+A track's file can be replaced by a better one (a lossless WAV or FLAC for an MP3, a higher-rate AAC or Opus, a sound copy of a [damaged file](#damaged-files)), in any of the scanner's formats, and the track stays the same track: same ID, so the same categories, plays, history, separation, statistics, likes, restrictions, labels, programming details, identification and covers.
+
+**Where:**
+
+- **On a track's page:** *Replace the file* uploads a file into the buffer zone, bound to the track (`replaces_track_id`). It is checked like any upload (damage, duplicates), then compared with the track.
+- **In the buffer zone:** a file flagged *In the library* or *Same recording* offers *Replace the track's file* for the track it was found as (pick one when several are). A selection of such files replaces each one's track: an album upgraded in one go.
+
+**Compared by the audio:** the librarian looks for the same sound in the track's stored fingerprint and the new file's (Chromaprint, first two minutes), then measures the **offset** between the two to the millisecond, by correlating their decoded audio where they match (`replacement` on the file: whether the audio is the same, the offset, the score).
+
+- **Same audio:** ready to replace, with its offset.
+- **Not the same audio** (no common sound: another version, a wrong file): the replacement waits for an explicit confirmation, with the reason. A selection never replaces it without one.
+
+**The replacement** is a library task (`staging_replace`), one `replace` batch for the files asked:
+
+1. **Tags:** the old file's own tags are written into the new file, whatever their format (ID3, MP4, Vorbis comments, RIFF), MusicBrainz IDs and embedded picture included. Tags [kept in Heron](#keeping-tags-in-heron-instead-of-the-files) stay kept in Heron.
+2. **Filed beside the old file**, under its name with the new file's extension (` (2)` when taken). The layout is not applied: [organizing](#reorganizing-an-existing-library) files it like any track.
+3. **The old file goes to the trash** (`.heron-trash/<batch>/<its path>`), journaled [like every move](#moves-and-the-journal): the track points at the new file (path, hash, size, stamp) in the step that records the old one in the trash, so the scanner never sees the track's file go missing. An interrupted replacement is finished or rolled back on startup, like a move.
+4. **Hand-set points shifted by the offset:** the cue overrides (`cue_in_ms`, `cue_out_ms`) and the markers (intro, second intro, hook in and out, next soft and hard). A point outside the new file is dropped. Without an offset (audio confirmed as not the same) they stay as they were. Either way the track is marked **points to check** (`tracks.points_to_check`), shown on its page until its points are saved again. Crossfade overrides are durations and times before the cue-out: they stay.
+5. The new file's hash differs, so it is **analyzed again** (cue-in, cue-out, crossfade point, loudness, waveform, fingerprint) and checked for damage, like any changed file.
+
+A track on air plays on from the old file, which it has open; queued entries follow the new path like any move. Medleys made with the track keep their rendered file: render them again to use the new one.
+
+**Undo** (*To do › Changes*) brings the old file back where it was and the points as they were, and puts the new file back in the buffer zone, bound to the track. After `trash_days` the old file is purged with the trash.
+
 ## Settings
 
 Stored as JSON under the `library` name in the `settings` table; missing fields take the defaults. Change them through the API (`PATCH /api/v1/settings/library` with the fields to change, admins only; the AcoustID key is never sent back, see [API](api.md)), or on the command line:
@@ -305,7 +333,7 @@ docker compose exec heron-librarian heron-librarian settings --set '{"acoustid_k
 
 ## Work asked through the API
 
-The web UI's review, organize, undo, tag edits, MusicBrainz lookups, imports from the buffer zone, deletions, emptying the trash and the rendering of [medleys](medleys.md) go through the API, which cannot write to the library: it queues **library tasks** (`library_tasks`) that the librarian runs one at a time, in order, next to the buffer zone's identification (both take the library lock for each group of file operations). Results (the dry run's moves, the batch report) are stored with the task for the web UI to show. A task running when the librarian stops is marked failed: ask again (an undo resumes where it stopped; an organization is applied once more for the rest; files of an interrupted import are ready again, or imported if they made it). See [API – Library management](api.md#library-management).
+The web UI's review, organize, undo, tag edits, MusicBrainz lookups, imports from the buffer zone, file replacements, deletions, emptying the trash and the rendering of [medleys](medleys.md) go through the API, which cannot write to the library: it queues **library tasks** (`library_tasks`) that the librarian runs one at a time, in order, next to the buffer zone's identification (both take the library lock for each group of file operations). Results (the dry run's moves, the batch report) are stored with the task for the web UI to show. A task running when the librarian stops is marked failed: ask again (an undo resumes where it stopped; an organization is applied once more for the rest; files of an interrupted import are ready again, or imported if they made it). See [API – Library management](api.md#library-management).
 
 ## Coordination with the scanner
 
@@ -316,7 +344,7 @@ The scanner (in `heron-api`, read-only) and the librarian share a MariaDB named 
 - The engine holds its upcoming tracks by path. The queue manager follows moves within 5 seconds ([API](api.md#queue-manager)), so only a track due to start in those seconds can be skipped.
 - A search finds at most 100 recordings: for a song recorded hundreds of times, the kinds asked for count (several kinds at once leave less room for each).
 - Only MP3 files are checked for damage.
-- Duplicates are flagged, not refused: importing one gives it a ` (2)` suffix.
+- Duplicates are flagged, not refused: importing one gives it a ` (2)` suffix (or [replace the track's file](#replacing-a-tracks-file) with it).
 - An upload resumes after a dropped connection, not after the page is reloaded: the file starts over (the abandoned one is given up after a day).
 - Restoring works on a whole deletion (batch), not on one track of it.
 - An image beside the files replaced later (a new `cover.jpg`) is not read again while the album has a cover from its files: remove the album's cover on a track's page to read it again.
