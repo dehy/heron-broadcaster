@@ -28,7 +28,7 @@ A station upgrades its music: a 128 kbps MP3 bought years ago, now found as a lo
 
 - **Its ID**, and so its categories, plays, history, separation, statistics, likes, restrictions, labels, programming details, identification and covers.
 - **Its tags:** the old file's own tags are written into the new one, whatever their format (ID3, MP4, Vorbis comments, RIFF), MusicBrainz IDs and embedded picture included. Tags kept in Heron instead of the files (`write_tags` off) stay kept in Heron.
-- **Its hand-set points, shifted by the offset:** the cue overrides (`cue_in_ms`, `cue_out_ms`) and the markers (intro, second intro, hook in and out, next soft and hard). A point that falls outside the new file is dropped. Without an offset (audio confirmed as not the same) the points are kept as they were. Either way the track is marked **points to check**, shown on its page until its points are saved again.
+- **Its hand-set points, shifted by the offset:** the cue overrides (`cue_in_ms`, `cue_out_ms`) and the markers (intro, second intro, hook in and out, next soft and hard). A point that falls outside the new file is dropped. Without an offset (audio confirmed as not the same) the points are kept as they were. Only then, a point dropped or no offset, is the track marked **points to check**, shown on its page until its points are saved again; a replacement whose points all moved by a measured offset needs no check.
 - Crossfade overrides are durations and times before the cue-out: they do not move.
 - The analysis (cue-in, cue-out, crossfade point, loudness), the waveform, the fingerprint and the damage check are done again on the new file, as for any file that changed.
 
@@ -58,7 +58,7 @@ A station upgrades its music: a 128 kbps MP3 bought years ago, now found as a lo
 ## Acceptance criteria
 
 - [ ] An MP3 track's file is replaced by a WAV, an M4A and an Opus file of the same audio: the track keeps its ID, categories and history, its file has the new extension beside the old name, and the old file is in the trash.
-- [ ] The offset of a file with 250 ms of silence added at its start is measured to within 5 ms, and every hand-set point moves by it; a point past the new file's end is dropped; the track is marked points to check until they are saved.
+- [ ] The offset of a file with 250 ms of silence added at its start is measured to within 5 ms, and every hand-set point moves by it; a point past the new file's end is dropped and the track marked points to check until its points are saved; with every point moved, it is not marked.
 - [ ] The old file's tags, MusicBrainz IDs and embedded picture are in the new file, across ID3, MP4, Vorbis comments and RIFF; with `write_tags` off, the tags kept in Heron stay.
 - [ ] A file whose audio is not the track's is refused without confirmation, alone or in a selection, and replaced with one, its points kept as they were.
 - [ ] The analysis, waveform, fingerprint and damage check are done again on the new file.
