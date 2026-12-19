@@ -76,6 +76,13 @@ pub async fn check_files(pool: &MySqlPool, roots: &Roots, limit: u32) -> Result<
     Ok(checked)
 }
 
+/// Not a jingle: a track in a category whose type sends no metadata (Jingle,
+/// Ad) is not on MusicBrainz, so it is never identified nor left to review.
+pub const NOT_JINGLE: &str = "NOT EXISTS (SELECT 1 FROM track_categories tc
+    JOIN categories c ON c.id = tc.category_id
+    JOIN category_types ct ON ct.id = c.type_id
+    WHERE tc.track_id = t.id AND NOT ct.sends_metadata)";
+
 /// A track never identified: its ID, tags, length and fingerprint.
 type Unidentified = (
     u64,
@@ -96,14 +103,14 @@ pub async fn identify_library(
     searcher: &Identifier,
     limit: u32,
 ) -> Result<u64, sqlx::Error> {
-    let due: Vec<Unidentified> = sqlx::query_as(
+    let due: Vec<Unidentified> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT t.id, t.title, t.artist, t.album, t.duration_ms, f.chromaprint FROM tracks t
          LEFT JOIN track_identifications i ON i.track_id = t.id
          LEFT JOIN track_fingerprints f ON f.track_id = t.id
          WHERE t.deleted_at IS NULL AND i.track_id IS NULL
-           AND t.musicbrainz_recording_id IS NULL
-         ORDER BY t.id LIMIT ?",
-    )
+           AND t.musicbrainz_recording_id IS NULL AND {NOT_JINGLE}
+         ORDER BY t.id LIMIT ?"
+    )))
     .bind(limit)
     .fetch_all(pool)
     .await?;

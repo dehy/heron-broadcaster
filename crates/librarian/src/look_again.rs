@@ -32,14 +32,15 @@ pub async fn look_again(
     pool: &MySqlPool,
     identifier: &Identifier,
 ) -> Result<LookAgainReport, sqlx::Error> {
-    let due: Vec<Due> = sqlx::query_as(
+    let due: Vec<Due> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT t.id, t.title, t.artist, t.album FROM track_identifications i
          JOIN tracks t ON t.id = i.track_id AND t.deleted_at IS NULL
-         WHERE i.status = 'kept'
+         WHERE i.status = 'kept' AND {}
            AND COALESCE(i.look_again_at, i.updated_at + INTERVAL ? DAY) <= NOW(6)
          ORDER BY COALESCE(i.look_again_at, i.updated_at + INTERVAL ? DAY)
          LIMIT ?",
-    )
+        crate::library_review::NOT_JINGLE
+    )))
     .bind(LOOK_AGAIN_DAYS)
     .bind(LOOK_AGAIN_DAYS)
     .bind(PER_PASS)

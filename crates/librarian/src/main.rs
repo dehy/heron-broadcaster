@@ -387,11 +387,13 @@ async fn list_batches(pool: &MySqlPool, limit: u32) -> anyhow::Result<()> {
 }
 
 async fn list_review(pool: &MySqlPool) -> anyhow::Result<()> {
-    let rows = sqlx::query(
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT t.id, t.path, i.reason FROM track_identifications i
          JOIN tracks t ON t.id = i.track_id
-         WHERE i.status = 'needs_review' ORDER BY t.path",
-    )
+         WHERE i.status = 'needs_review' AND {}
+         ORDER BY t.path",
+        heron_librarian::library_review::NOT_JINGLE
+    )))
     .fetch_all(pool)
     .await?;
     for row in &rows {

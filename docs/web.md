@@ -166,8 +166,8 @@ Points dragged on the waveform become the track's overrides once saved. *Next st
 
 *To do* (`/to-do`; the former address `/to-organize` leads there) gathers what is left to do on the library, a tab each, with its count in the tab:
 
-- **To identify:** the identifications waiting for review, as after an import, and the library's tracks identified in the background: one row per track, opening the review window (*Review*). Its count is also the menu's.
-- **Damaged files:** the tracks whose file is [damaged](library.md#damaged-files), to replace or move to the trash.
+- **To identify:** the identifications waiting for review, as after an import, and the library's tracks identified in the background: one row per track, opening the review window (*Review*). Its count is also the menu's. Jingles and the other tracks that send no metadata (a category whose type does not, such as Jingle or Ad) are left out: they are not on MusicBrainz.
+- **Damaged files:** the tracks whose file is [damaged](library.md#damaged-files), to replace or move to the trash, jingles included.
 - **Missing intros:** the songs with no intro point (where the vocals start, for [jingles over the intro](audio-engine.md#jingles-over-the-intro)).
 - **Missing hooks:** the songs with no hook.
 - **Missing covers:** with the cover art module, the albums whose Cover Art Archive search was unsure (*covers to check*), then the songs with no cover.
