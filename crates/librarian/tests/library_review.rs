@@ -244,3 +244,62 @@ async fn the_library_is_identified_then_looked_up_again() {
     assert!((89..=90).contains(&days), "{days}");
     db.drop().await;
 }
+
+#[tokio::test]
+async fn jingles_are_neither_identified_nor_looked_up_again() {
+    let Some(db) = ScratchDatabase::create().await else {
+        return;
+    };
+    let pool = &db.pool;
+    let (_dir, roots) = temp_roots();
+    // Both would be found on MusicBrainz ("Hit" by "Someone").
+    let never = track(pool, &roots.library, "never.wav", 1).await;
+    let kept = track(pool, &roots.library, "kept.wav", 2).await;
+    sqlx::query(
+        "INSERT INTO track_identifications (track_id, status, updated_at)
+         VALUES (?, 'kept', NOW(6) - INTERVAL 100 DAY)",
+    )
+    .bind(kept)
+    .execute(pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO categories (id, name, type_id)
+         SELECT 1, 'Jingles', id FROM category_types WHERE name = 'Jingle'",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+    for id in [never, kept] {
+        sqlx::query("INSERT INTO track_categories (track_id, category_id) VALUES (?, 1)")
+            .bind(id)
+            .execute(pool)
+            .await
+            .unwrap();
+    }
+    let mut state = MockState::default();
+    state.recordings.insert("Hit".into(), found());
+    let mock = Mock::start(state).await;
+    let searcher = Identifier::new(mock.endpoints(), String::new(), 0.9).unwrap();
+
+    let done = heron_librarian::library_review::identify_library(pool, None, &searcher, 10)
+        .await
+        .unwrap();
+    assert_eq!(done, 0);
+    let report = heron_librarian::look_again::look_again(pool, &searcher)
+        .await
+        .unwrap();
+    assert_eq!(
+        report,
+        heron_librarian::look_again::LookAgainReport::default()
+    );
+    let identifications: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM track_identifications WHERE track_id = ?")
+            .bind(never)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+    assert_eq!(identifications, 0);
+    assert_eq!(identification(pool, kept).await.0, "kept");
+    db.drop().await;
+}

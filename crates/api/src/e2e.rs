@@ -10281,7 +10281,8 @@ impl Client {
 }
 
 /// The lists of *To do*: the active songs (enabled, present, in a category
-/// of the Song type) missing an intro, a hook or a cover, and their counts.
+/// of the Song type) missing an intro, a hook or a cover, the tracks to
+/// identify but jingles, and their counts.
 #[tokio::test(flavor = "multi_thread")]
 async fn to_do_lists_the_songs_missing_an_intro_a_hook_or_a_cover() {
     let Some(station) = Station::start().await else {
@@ -10376,17 +10377,29 @@ async fn to_do_lists_the_songs_missing_an_intro_a_hook_or_a_cover() {
     assert_eq!(viewer.get("/tracks?filter=no_intro").await["total"], 3);
     assert_eq!(viewer.get("/tracks?filter=no_hook").await["total"], 4);
 
-    sqlx::query(
-        "INSERT INTO track_identifications (track_id, status, reason) VALUES (?, 'needs_review', 'doubtful')",
-    )
-    .bind(t[3])
-    .execute(pool)
-    .await
-    .unwrap();
+    // A jingle waiting for review is not to identify: it is not on MusicBrainz.
+    for track in [t[0], t[3]] {
+        sqlx::query(
+            "INSERT INTO track_identifications (track_id, status, reason) VALUES (?, 'needs_review', 'doubtful')",
+        )
+        .bind(track)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
     assert_eq!(
         viewer.get("/library/todo").await,
         json!({"to_identify": 1, "damaged": 0, "no_intro": 1, "no_hook": 2, "no_cover": 2})
     );
+    let review = viewer.get("/library/review").await;
+    assert_eq!(review["total"], 1);
+    let reviewed: Vec<u64> = review["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item["track"]["id"].as_u64().unwrap())
+        .collect();
+    assert_eq!(reviewed, vec![t[0]]);
 
     // A missing file, or a track in the trash, is not to do.
     sqlx::query("UPDATE tracks SET missing_since = NOW(6) WHERE id = ?")

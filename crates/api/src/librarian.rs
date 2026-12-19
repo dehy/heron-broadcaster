@@ -659,11 +659,20 @@ async fn search_track(
     Ok((StatusCode::ACCEPTED, Json(task)))
 }
 
+/// The tracks waiting for review on *To identify*: not jingles (a category
+/// whose type sends no metadata), which are not on MusicBrainz.
+const TO_IDENTIFY: &str = "FROM tracks t
+     JOIN track_identifications i ON i.track_id = t.id AND i.status = 'needs_review'
+     WHERE NOT EXISTS (SELECT 1 FROM track_categories tc
+         JOIN categories c ON c.id = tc.category_id
+         JOIN category_types ct ON ct.id = c.type_id
+         WHERE tc.track_id = t.id AND NOT ct.sends_metadata)";
+
 /// How many tracks wait for review.
 async fn needs_review(pool: &sqlx::MySqlPool) -> ApiResult<u64> {
-    let total: i64 = sqlx::query_scalar(
-        "SELECT CAST(COUNT(*) AS SIGNED) FROM track_identifications WHERE status = 'needs_review'",
-    )
+    let total: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT CAST(COUNT(*) AS SIGNED) {TO_IDENTIFY}"
+    )))
     .fetch_one(pool)
     .await?;
     Ok(u64::try_from(total).unwrap_or(0))
@@ -801,11 +810,9 @@ async fn list_review(
         return Err(ApiError::BadRequest("limit is 1 to 200".to_owned()));
     }
     let total = needs_review(&state.pool).await?;
-    let ids: Vec<u64> = sqlx::query_scalar(
-        "SELECT t.id FROM tracks t
-         JOIN track_identifications i ON i.track_id = t.id AND i.status = 'needs_review'
-         ORDER BY t.path LIMIT ? OFFSET ?",
-    )
+    let ids: Vec<u64> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT t.id {TO_IDENTIFY} ORDER BY t.path LIMIT ? OFFSET ?"
+    )))
     .bind(limit)
     .bind(query.offset.unwrap_or(0))
     .fetch_all(&state.pool)
