@@ -15,7 +15,7 @@ A station presents some tracks as **new**: a release it has just added, that it 
 ### The flag
 
 - Each track has a **New** flag, `true` or `false` (`false` for every track at first). It is a programming detail, like the mood and sound code: set by hand, kept until someone clears it, with no date of its own and no expiry.
-- It changes nothing on air: rotation, tops and the clock ignore it.
+- Rotation picks new tracks as any other: their categories, rules and clocks are unchanged. What changes on air is the jingle below, when the station sets one.
 - It is configuration: in the [backups](../backups.md) with the other programming details.
 
 ### Where it is set
@@ -23,6 +23,11 @@ A station presents some tracks as **new**: a release it has just added, that it 
 - **On a track's page:** with its programming details (*Programming* tab), and shown as a *New* badge beside its title.
 - **On a selection of tracks:** *Programming details* on the track list sets or clears it on every selected track, as for the mood (`POST /tracks/programming` with `"new": true` or `false`).
 - **In the buffer zone:** *Prepare* marks files as new before they are imported; their tracks get the flag at import, as they get their categories and mood.
+
+### A jingle in front of new tracks
+
+- In the rotation settings, a **new tracks' jingle category** (none by default) and **at most every N minutes** (30 by default, 0: every time).
+- When a new track is queued, by rotation or by hand, a jingle of that category is queued right before it, linked to it ([Rotation – New tracks' jingle](../rotation.md#new-tracks-jingle)): not when one of its jingles played or is queued within N minutes, not right after a track of the same type that never plays twice in a row, and not in what rotation plans to meet an exact time.
 
 ### Where it shows
 
@@ -33,7 +38,7 @@ A station presents some tracks as **new**: a release it has just added, that it 
 ### Not in this milestone
 
 - An expiry (new for so many days) or a date set: a track stays new until it is cleared.
-- Rotation by the flag (a clock slot or rule for new tracks), and tops taking their new release from it.
+- A clock slot or a rule for new tracks, and tops taking their new release from them.
 - A *New* badge in the listener widgets.
 
 ## Deliverables
@@ -41,8 +46,10 @@ A station presents some tracks as **new**: a release it has just added, that it 
 - Migration: `track_programming.is_new` and `staged_files.is_new` (`BOOLEAN NOT NULL DEFAULT FALSE`).
 - `heron-api`: `new` on `GET /tracks` and `GET /tracks/{id}`, the `new` filter, `new` in `POST /tracks/programming` and `POST /staging/files/preparation` (and on the buffer's files), `new` on the public tracks and plays and on webhook tracks, `{{new}}`; backups carry it.
 - `heron-librarian`: an import gives the track its file's flag.
-- `heron-web`: the badge and the filter in the track list, the toggle in the programming details (a track, a selection), *Prepare* in the buffer zone, the badge on a track's page; the four catalogs.
-- Docs: this file, [API](../api.md), [Data model](../data-model.md), [Library management](../library.md), [Web interface](../web.md), [Backups](../backups.md).
+- `heron-rotation`: the new tracks and the jingle's settings in the library; which jingle goes in front of a new track, if any.
+- `heron-api` queue manager: the jingle linked in front of new tracks rotation picks or that are queued by hand; the rotation log marks it.
+- `heron-web`: the jingle's category and minutes in *Settings › Programming › Rotation*, the badge and the filter in the track list, the toggle in the programming details (a track, a selection), *Prepare* in the buffer zone, the badge on a track's page; the four catalogs.
+- Docs: this file, [Rotation](../rotation.md#new-tracks-jingle), [API](../api.md), [Data model](../data-model.md), [Library management](../library.md), [Web interface](../web.md), [Backups](../backups.md).
 
 ## Acceptance criteria
 
@@ -50,4 +57,5 @@ A station presents some tracks as **new**: a release it has just added, that it 
 - [ ] A file prepared as new in the buffer zone becomes a new track on import; an unprepared one does not.
 - [ ] `now-playing`, `queue`, `history` and a `track.started` webhook carry `new`; `{{new}}` renders `true` or `false`.
 - [ ] A configuration backup restores the flag.
+- [ ] With a jingle category set, a new track rotation picks, then one queued by hand, gets a linked jingle in front; a second new track within N minutes does not; nor does one right after a jingle; nor a pick planned for an exact time.
 - [ ] Viewers cannot set it (`403`).
