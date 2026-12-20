@@ -25,7 +25,7 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use heron_core::library::{
     AlbumKind, FieldValues, StagedChoice, StagedFlag, StagedIdentification,
-    StagedIdentificationStatus, TagField, TaskRequest, upload_part_name,
+    StagedIdentificationStatus, StagedReplacement, TagField, TaskRequest, upload_part_name,
 };
 use heron_core::{LibraryPath, LibrarySettings};
 use heron_library::{Tags, is_audio, layout};
@@ -60,6 +60,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(edit_staged_tags))
         .routes(routes!(get_staged_audio))
         .routes(routes!(import_files))
+        .routes(routes!(replace_files))
         .routes(routes!(discard_files))
 }
 
@@ -76,6 +77,10 @@ pub enum StagedStatus {
     Imported,
     Discarded,
     Failed,
+    /// Replacing its track's file.
+    Replacing,
+    /// It replaced its track's file.
+    Replaced,
 }
 
 impl StagedStatus {
@@ -87,6 +92,8 @@ impl StagedStatus {
             "importing" => Self::Importing,
             "imported" => Self::Imported,
             "discarded" => Self::Discarded,
+            "replacing" => Self::Replacing,
+            "replaced" => Self::Replaced,
             _ => Self::Failed,
         }
     }
@@ -173,6 +180,11 @@ pub struct StagedFile {
     pub release_id: Option<String>,
     pub duplicate_of_track_id: Option<u64>,
     pub duplicate_of_file_id: Option<u64>,
+    /// The track whose file it is to replace, when uploaded for one.
+    pub replaces_track_id: Option<u64>,
+    /// How its audio compares with the track whose file it would replace
+    /// (`replaces_track_id`, else `duplicate_of_track_id`).
+    pub replacement: Option<StagedReplacement>,
     /// Categories the track is put in when imported.
     pub categories: Vec<TrackCategory>,
     /// Labels the track gets when imported.
@@ -212,7 +224,7 @@ const FILE_COLUMNS: &str = "f.id, f.group_id, f.staged_path, f.original_name, f.
     CAST(f.tags AS CHAR) AS tags, CAST(f.applied_tags AS CHAR) AS applied_tags,
     f.duration_ms, f.planned_path, CAST(f.identification AS CHAR) AS identification,
     CAST(f.choice AS CHAR) AS choice, CAST(f.tag_edits AS CHAR) AS tag_edits, f.mood, f.sound_code, f.duplicate_of_track_id, f.duplicate_of_staged_id,
-    f.track_id, f.error, u.username,
+    f.replaces_track_id, CAST(f.replacement AS CHAR) AS replacement, f.track_id, f.error, u.username,
     CAST(UNIX_TIMESTAMP(f.created_at) * 1000 AS SIGNED) AS created_ms
     FROM staged_files f LEFT JOIN users u ON u.id = f.uploaded_by";
 
@@ -281,6 +293,8 @@ fn staged_file(row: &sqlx::mysql::MySqlRow, staging: &std::path::Path) -> ApiRes
         sound_code: row.try_get("sound_code")?,
         duplicate_of_track_id: row.try_get("duplicate_of_track_id")?,
         duplicate_of_file_id: row.try_get("duplicate_of_staged_id")?,
+        replaces_track_id: row.try_get("replaces_track_id")?,
+        replacement: parse(row.try_get("replacement")?),
         track_id: row.try_get("track_id")?,
         error: row.try_get("error")?,
         uploaded_by: row.try_get("username")?,
@@ -371,7 +385,7 @@ const MIB: u64 = 1024 * 1024;
 async fn get_buffer(_user: CurrentUser, State(state): State<AppState>) -> ApiResult<Json<Buffer>> {
     let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT {FILE_COLUMNS}
-         WHERE f.status IN ('receiving', 'identifying', 'ready', 'importing', 'failed')
+         WHERE f.status IN ('receiving', 'identifying', 'ready', 'importing', 'replacing', 'failed')
          ORDER BY f.group_id DESC, f.original_name, f.id"
     )))
     .fetch_all(&state.pool)
@@ -482,6 +496,9 @@ pub struct NewUpload {
     pub name: String,
     /// Size in bytes.
     pub size: u64,
+    /// The track whose file it is to replace.
+    #[serde(default)]
+    pub replaces_track_id: Option<u64>,
 }
 
 /// A safe relative path for an uploaded file: each part made safe on every
@@ -532,6 +549,18 @@ async fn create_upload(
             heron_library::files::AUDIO_EXTENSIONS.join(", ")
         )));
     }
+    if let Some(track_id) = upload.replaces_track_id {
+        let deleted: Option<bool> =
+            sqlx::query_scalar("SELECT deleted_at IS NOT NULL FROM tracks WHERE id = ?")
+                .bind(track_id)
+                .fetch_optional(&state.pool)
+                .await?;
+        match deleted {
+            None => return Err(ApiError::not_found("track")),
+            Some(true) => return Err(ApiError::Invalid("the track is in the trash".to_owned())),
+            Some(false) => {}
+        }
+    }
     let settings: LibrarySettings =
         settings::load(&state.pool, LibrarySettings::SETTINGS_NAME).await?;
     let max = settings.max_upload_mb.saturating_mul(MIB);
@@ -565,14 +594,16 @@ async fn create_upload(
 
     let staged_path = free_staged_path(&state, upload.group_id, &name).await?;
     let id = sqlx::query(
-        "INSERT INTO staged_files (group_id, staged_path, original_name, size, status, uploaded_by)
-         VALUES (?, ?, ?, ?, 'receiving', ?)",
+        "INSERT INTO staged_files
+             (group_id, staged_path, original_name, size, status, uploaded_by, replaces_track_id)
+         VALUES (?, ?, ?, ?, 'receiving', ?, ?)",
     )
     .bind(upload.group_id)
     .bind(&staged_path)
     .bind(upload.name.chars().take(4096).collect::<String>())
     .bind(upload.size)
     .bind(user.id)
+    .bind(upload.replaces_track_id)
     .execute(&state.pool)
     .await?
     .last_insert_id();
@@ -1249,6 +1280,42 @@ async fn import_files(
     user.require(Role::Operator)?;
     let file_ids = selection(&request)?;
     let task = ask(&state, &user, TaskRequest::StagingImport { file_ids }).await?;
+    Ok((StatusCode::ACCEPTED, Json(task)))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReplaceSelection {
+    pub file_ids: Vec<u64>,
+    /// Replace even the files whose audio is not their track's.
+    #[serde(default)]
+    pub confirm: bool,
+}
+
+/// Replaces tracks' files with ready files of the buffer zone, as one batch
+/// that can be undone: each file replaces the file of the track it was
+/// uploaded for, else of the track it was found as. A file whose audio is
+/// not its track's is skipped unless `confirm` (see the task's report).
+/// Operators and admins.
+#[utoipa::path(post, path = "/staging/files/replace", tag = "buffer",
+    request_body = ReplaceSelection,
+    responses((status = 202, body = LibraryTask), (status = "4XX", body = ErrorBody)))]
+async fn replace_files(
+    user: CurrentUser,
+    State(state): State<AppState>,
+    Json(request): Json<ReplaceSelection>,
+) -> ApiResult<(StatusCode, Json<LibraryTask>)> {
+    user.require(Role::Operator)?;
+    let file_ids = selection(&FileSelection {
+        file_ids: request.file_ids,
+    })?;
+    let confirm = request.confirm;
+    let task = ask(
+        &state,
+        &user,
+        TaskRequest::StagingReplace { file_ids, confirm },
+    )
+    .await?;
     Ok((StatusCode::ACCEPTED, Json(task)))
 }
 

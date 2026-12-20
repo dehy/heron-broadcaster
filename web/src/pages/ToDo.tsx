@@ -679,6 +679,7 @@ const KINDS: Record<string, PlainKey> = {
   edit: "review.kind.edit",
   delete: "review.kind.delete",
   purge: "review.kind.purge",
+  replace: "review.kind.replace",
 };
 
 function kindLabel(kind: string): string {

@@ -19,6 +19,7 @@ import {
 } from "../components/SelectionActions";
 import { TagValueInput, suggestedField } from "../components/TagValueInput";
 import { ReviewDialog, currentCandidate, isAccepted, isSure, toReview } from "./BufferReview";
+import { replacementText } from "../components/ReplaceFile";
 import { TaskState, useTask } from "../components/Task";
 import {
   Banner,
@@ -81,6 +82,7 @@ type Dialog = "category" | "labels" | "programming" | "tags" | null;
 function isClean(file: StagedFile): boolean {
   return (
     file.status === "ready" &&
+    file.replaces_track_id == null &&
     file.flags.length === 0 &&
     !file.error &&
     (file.choice !== null && file.choice !== undefined
@@ -376,6 +378,34 @@ export function Buffer() {
     }
   }, [task.data?.status, task.data?.report, task.data?.error, toast, refresh, client]);
 
+  const [replaceTaskId, setReplaceTaskId] = useState<number | null>(null);
+  const replaceTask = useTask(replaceTaskId);
+  useEffect(() => {
+    const done = replaceTask.data;
+    if (done?.status === "done") {
+      const report = done.report;
+      toast(t("replace.replaced", { count: report?.done ?? 0 }), Boolean(report?.skipped.length));
+      for (const skipped of report?.skipped ?? []) {
+        toast(`${skipped.path}: ${skipped.reason}`, true);
+      }
+      refresh();
+      void client.invalidateQueries({ queryKey: ["tracks"] });
+      void client.invalidateQueries({ queryKey: ["library-batches"] });
+    } else if (done?.status === "failed") {
+      toast(done.error ?? t("replace.failed"), true);
+      refresh();
+    }
+  }, [replaceTask.data, toast, refresh, client]);
+  const replaceFiles = useAction(
+    ({ ids, confirm }: { ids: number[]; confirm: boolean }) =>
+      unwrap(api.POST("/api/v1/staging/files/replace", { body: { file_ids: ids, confirm } })),
+    {
+      onSuccess: (queued) => {
+        setReplaceTaskId(queued.id);
+        setSelected(new Set());
+      },
+    },
+  );
   const importFiles = useAction(
     (ids: number[]) => unwrap(api.POST("/api/v1/staging/import", { body: { file_ids: ids } })),
     {
@@ -422,6 +452,11 @@ export function Buffer() {
     return file !== undefined && isPreparable(file);
   });
   const importing = taskId !== null && task.data?.status !== "done" && task.data?.status !== "failed";
+  // Ready files bound to a track: uploaded for it, or found in the library.
+  const replaceable = files.filter(
+    (f) => selected.has(f.id) && f.status === "ready" && (f.replaces_track_id ?? f.duplicate_of_track_id) != null,
+  );
+  const unlike = replaceable.filter((f) => f.replacement?.same_audio !== true);
   const copied = useMemo(
     () =>
       new Set(
@@ -601,6 +636,27 @@ export function Buffer() {
               >
                 <Icon name="trash" size={14} /> {t("buffer.discard")}
               </ConfirmButton>
+              {replaceable.length > 0 &&
+                (unlike.length > 0 ? (
+                  <ConfirmButton
+                    className="btn small"
+                    confirm={t("replace.anyway")}
+                    disabled={replaceFiles.isPending}
+                    question={<p>{t("replace.unlikeQuestion", { count: unlike.length })}</p>}
+                    onConfirm={() => replaceFiles.mutate({ ids: replaceable.map((f) => f.id), confirm: true })}
+                  >
+                    {t("replace.inBuffer", { count: replaceable.length })}
+                  </ConfirmButton>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn small"
+                    disabled={replaceFiles.isPending}
+                    onClick={() => replaceFiles.mutate({ ids: replaceable.map((f) => f.id), confirm: false })}
+                  >
+                    {t("replace.inBuffer", { count: replaceable.length })}
+                  </button>
+                ))}
               <button type="button" className="btn small ghost" onClick={() => setSelected(new Set())}>
                 {t("queuePage.clear")}
               </button>
@@ -866,12 +922,25 @@ function State({ file }: Readonly<{ file: StagedFile }>) {
           <span className="spinner" /> {t("buffer.importing")}
         </span>
       );
+    case "replacing":
+      return (
+        <span className="row small muted" style={{ flexWrap: "nowrap" }}>
+          <span className="spinner" /> {t("replace.replacing")}
+        </span>
+      );
     case "failed":
       return <span className="badge bad" title={file.error ?? undefined}>{t("buffer.failed")}</span>;
     default:
       break;
   }
   badges.push(identityBadge(file));
+  if (file.replacement) {
+    badges.push(
+      <span key="replacement" className={file.replacement.same_audio ? "badge good" : "badge warn"}>
+        {replacementText(file.replacement)}
+      </span>,
+    );
+  }
   const flags: Schemas["StagedFlag"][] =
     copied.has(file.id) && !file.flags.includes("duplicate_in_buffer") ? [...file.flags, "duplicate_in_buffer"] : file.flags;
   for (const flag of flags) {

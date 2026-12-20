@@ -134,6 +134,19 @@ export const apiTransport: Transport = {
   },
 };
 
+/** The API, for a file uploaded to replace the file of the track `trackId`. */
+export function replacingTransport(trackId: number): Transport {
+  return {
+    ...apiTransport,
+    async create(groupId, name, size) {
+      const file = await unwrap(
+        api.POST("/api/v1/staging/uploads", { body: { group_id: groupId, name, size, replaces_track_id: trackId } }),
+      );
+      return file.id;
+    },
+  };
+}
+
 /** A file to upload, with its path in what was dropped. */
 export interface Picked {
   file: File;

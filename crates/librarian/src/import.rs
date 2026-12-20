@@ -107,6 +107,9 @@ impl Importer {
             if let Err(error) = stager.identify_once().await {
                 tracing::error!(%error, "cannot identify the files of the buffer zone");
             }
+            if let Err(error) = crate::replace::compare_waiting(&self.pool, &self.roots).await {
+                tracing::error!(%error, "cannot compare buffer files with their tracks");
+            }
             let wake = next_look.min(tokio::time::Instant::now() + STAGING_POLL);
             tokio::select! {
                 () = tokio::time::sleep_until(wake) => {}

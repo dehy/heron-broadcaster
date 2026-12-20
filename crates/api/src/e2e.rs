@@ -3574,6 +3574,7 @@ async fn uploads_wait_in_the_buffer_zone_until_imported() {
     let endpoints = heron_librarian::identify::Endpoints::default();
     let librarian =
         heron_librarian::tasks::TaskRunner::new(pool.clone(), roots.clone(), endpoints.clone());
+    let librarian_roots = roots.clone();
     let mut stager = heron_librarian::staging::Stager::new(pool.clone(), roots, endpoints);
 
     let (status, _) = viewer
@@ -3973,6 +3974,84 @@ async fn uploads_wait_in_the_buffer_zone_until_imported() {
         admin.get("/tracks?sort=added").await["items"][0]["id"],
         track["id"],
         "the newest track first"
+    );
+
+    // A file uploaded to replace the track's: compared with it, then
+    // replacing it (`docs/library.md#replacing-a-tracks-file`).
+    let track_id = track["id"].as_u64().unwrap();
+    let (status, _) = admin
+        .send(
+            Method::POST,
+            "/staging/uploads",
+            json!({"group_id": group_id, "name": "Song.wav", "size": 10, "replaces_track_id": 999_999}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, better) = admin
+        .send(
+            Method::POST,
+            "/staging/uploads",
+            json!({"group_id": group_id, "name": "Song.wav", "size": content.len(), "replaces_track_id": track_id}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{better}");
+    let better_id = better["id"].as_u64().unwrap();
+    let (status, _) = admin
+        .put_bytes(
+            &format!("/staging/uploads/{better_id}?offset=0"),
+            content.clone(),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    stager.identify_once().await.unwrap();
+    heron_librarian::replace::compare_waiting(pool, &librarian_roots)
+        .await
+        .unwrap();
+    let better = admin.get(&format!("/staging/uploads/{better_id}")).await;
+    assert_eq!(better["replaces_track_id"], track_id, "{better}");
+    assert_eq!(better["replacement"]["track_id"], track_id, "{better}");
+    let (status, _) = viewer
+        .send(
+            Method::POST,
+            "/staging/files/replace",
+            json!({"file_ids": [better_id]}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, task) = admin
+        .send(
+            Method::POST,
+            "/staging/files/replace",
+            json!({"file_ids": [better_id], "confirm": true}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{task}");
+    assert_eq!(task["request"]["kind"], "staging_replace");
+    assert!(librarian.run_next().await.unwrap());
+    let task = admin.get(&format!("/library/tasks/{}", task["id"])).await;
+    assert_eq!(task["report"]["done"], 1, "{task}");
+    assert_eq!(admin.get("/library/batches").await[0]["kind"], "replace");
+    // Points to check until the points are saved.
+    sqlx::query("UPDATE tracks SET points_to_check = TRUE WHERE id = ?")
+        .bind(track_id)
+        .execute(pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        admin.get(&format!("/tracks/{track_id}")).await["points_to_check"],
+        true
+    );
+    let (status, _) = admin
+        .send(
+            Method::PUT,
+            &format!("/tracks/{track_id}/intro"),
+            json!({"intro_ms": 1000}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        admin.get(&format!("/tracks/{track_id}")).await["points_to_check"],
+        false
     );
     station.stop().await;
 }

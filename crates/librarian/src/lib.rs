@@ -22,6 +22,7 @@ pub mod medley;
 pub mod musicbrainz;
 pub mod organize;
 pub mod relations;
+pub mod replace;
 pub mod restore;
 pub mod review;
 pub mod staging;

@@ -254,6 +254,8 @@ pub enum BatchKind {
     Delete,
     /// Tracks removed from the trash for good.
     Purge,
+    /// Tracks' files replaced with better ones (`crate::replace`).
+    Replace,
 }
 
 impl BatchKind {
@@ -266,6 +268,7 @@ impl BatchKind {
             Self::Edit => "edit",
             Self::Delete => "delete",
             Self::Purge => "purge",
+            Self::Replace => "replace",
         }
     }
 }
@@ -298,16 +301,29 @@ pub async fn is_free(
     roots: &Roots,
     path: &LibraryPath,
 ) -> Result<bool, sqlx::Error> {
+    is_free_for(pool, roots, path, None).await
+}
+
+/// Whether `path` is free for the track `own`: as [`is_free`], the track
+/// itself recorded there not counting (its file was replaced and is gone).
+pub async fn is_free_for(
+    pool: &MySqlPool,
+    roots: &Roots,
+    path: &LibraryPath,
+    own: Option<u64>,
+) -> Result<bool, sqlx::Error> {
     if tokio::fs::symlink_metadata(path.resolve(&roots.library))
         .await
         .is_ok()
     {
         return Ok(false);
     }
-    let taken: Option<i32> = sqlx::query_scalar("SELECT 1 FROM tracks WHERE path = ? LIMIT 1")
-        .bind(path.as_str())
-        .fetch_optional(pool)
-        .await?;
+    let taken: Option<i32> =
+        sqlx::query_scalar("SELECT 1 FROM tracks WHERE path = ? AND NOT (id <=> ?) LIMIT 1")
+            .bind(path.as_str())
+            .bind(own)
+            .fetch_optional(pool)
+            .await?;
     Ok(taken.is_none())
 }
 
@@ -325,7 +341,11 @@ pub async fn execute(pool: &MySqlPool, roots: &Roots, op: Operation) -> Result<u
     if op.expected_stamp.is_some_and(|expected| expected != source) {
         return Err(OpError::SourceChanged);
     }
-    if !in_place && !is_free(pool, roots, &op.to).await? {
+    let own = match &op.subject {
+        Subject::Existing(id) => Some(*id),
+        Subject::New(_) => None,
+    };
+    if !in_place && !is_free_for(pool, roots, &op.to, own).await? {
         return Err(OpError::TargetTaken(op.to));
     }
 
@@ -346,7 +366,8 @@ pub async fn execute(pool: &MySqlPool, roots: &Roots, op: Operation) -> Result<u
     if transferred.is_ok() {
         crash_point("transferred");
     }
-    let read_details = op.retag.is_some() || matches!(op.subject, Subject::New(_));
+    let read_details =
+        op.retag.is_some() || matches!(op.subject, Subject::New(_)) || another_file(&op.from);
     match transferred {
         Ok(Transfer::Renamed) => {
             finish(pool, roots, move_id, track_id, &op.to, read_details, "done").await?;
@@ -857,8 +878,22 @@ pub async fn move_loose_file(
     from: &LibraryPath,
     to: &LibraryPath,
 ) -> Result<(), OpError> {
+    move_loose_file_for(pool, roots, batch_id, from, to, None).await
+}
+
+/// [`move_loose_file`], `to` being free for the track `own` (see
+/// [`is_free_for`]): a replaced file going back where its track is still
+/// recorded.
+pub async fn move_loose_file_for(
+    pool: &MySqlPool,
+    roots: &Roots,
+    batch_id: u64,
+    from: &LibraryPath,
+    to: &LibraryPath,
+    own: Option<u64>,
+) -> Result<(), OpError> {
     let (from_abs, to_abs) = (from.resolve(&roots.library), to.resolve(&roots.library));
-    if !is_free(pool, roots, to).await? {
+    if !is_free_for(pool, roots, to, own).await? {
         return Err(OpError::TargetTaken(to.clone()));
     }
     let move_id = sqlx::query(
@@ -976,7 +1011,9 @@ async fn recover_move(
     let from_abs = origin.resolve(roots);
     let to_abs = to.resolve(&roots.library);
     let in_place = origin == Origin::Library(to.clone());
-    let read_details = matches!(origin, Origin::Incoming(_)) || retagged(pool, move_id).await?;
+    let read_details = matches!(origin, Origin::Incoming(_))
+        || another_file(&origin)
+        || retagged(pool, move_id).await?;
     let matches_copy = |path: &Path| match &content_hash {
         Some(hash) => fsops::full_hash(path).is_ok_and(|actual| actual[..] == hash[..]),
         None => false,
@@ -1028,6 +1065,17 @@ async fn recover_move(
             abandon(pool, move_id, "interrupted before the file moved").await?;
             Ok(Recovered::Abandoned)
         }
+    }
+}
+
+/// Whether the file may not be the one the track had: a file from the
+/// buffer zone (a [replacement](crate::replace)), or one leaving the trash
+/// (a replaced file brought back). Its tags and properties are read again.
+fn another_file(from: &Origin) -> bool {
+    match from {
+        Origin::Staging(_) => true,
+        Origin::Library(path) => in_trash(path.as_str()),
+        Origin::Incoming(_) => false,
     }
 }
 
