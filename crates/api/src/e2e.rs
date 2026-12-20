@@ -11526,6 +11526,21 @@ async fn the_featured_artist_plays_its_track_at_its_times() {
         .unwrap();
 
     // Its hours: today, this hour and the next; the match cannot have them.
+    // The station's clock reads about noon, so they never reach midnight.
+    let utc_hour = i32::from(
+        jiff::Timestamp::now()
+            .to_zoned(jiff::tz::TimeZone::UTC)
+            .hour(),
+    );
+    let noon = match utc_hour - 12 {
+        0 => "UTC".to_owned(),
+        west if west > 0 => format!("Etc/GMT+{west}"),
+        east => format!("Etc/GMT-{}", -east),
+    };
+    let (status, _) = admin
+        .send(Method::PUT, "/settings/station", json!({"timezone": noon}))
+        .await;
+    assert_eq!(status, StatusCode::OK);
     let station_settings: crate::settings::StationSettings =
         crate::settings::load_for(pool, 1, "station").await.unwrap();
     let tz = station_settings.time_zone();
@@ -13373,7 +13388,8 @@ async fn the_match_opens_every_n_tracks_and_queues_its_winner() {
         .to_zoned(jiff::tz::TimeZone::UTC)
         .weekday()
         .to_monday_one_offset();
-    let other_day = today % 7 + 1;
+    // The day after tomorrow: the test may cross midnight.
+    let other_day = (today + 1) % 7 + 1;
     let (status, body) = admin
         .send(
             Method::PUT,
