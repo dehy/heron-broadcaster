@@ -1072,6 +1072,9 @@ pub struct TrackDetail {
     pub musicbrainz: Option<TrackMusicBrainz>,
     /// In the trash since then (purged after `trash_days`).
     pub deleted_at_unix_ms: Option<i64>,
+    /// Its file was replaced and a point dropped or no offset measured:
+    /// its points want a look, until they are saved.
+    pub points_to_check: bool,
     pub analysis: Option<TrackAnalysis>,
     pub overrides: TrackOverrides,
     /// Tags kept in Heron's database (library setting `write_tags` off),
@@ -1143,8 +1146,9 @@ async fn get_track(
             .await?
             .flatten();
     let musicbrainz = load_musicbrainz(&state, id).await?;
-    let deleted_at_unix_ms: Option<i64> = sqlx::query_scalar(
-        "SELECT CAST(UNIX_TIMESTAMP(deleted_at) * 1000 AS SIGNED) FROM tracks WHERE id = ?",
+    let (deleted_at_unix_ms, points_to_check): (Option<i64>, bool) = sqlx::query_as(
+        "SELECT CAST(UNIX_TIMESTAMP(deleted_at) * 1000 AS SIGNED), points_to_check
+         FROM tracks WHERE id = ?",
     )
     .bind(id)
     .fetch_one(&state.pool)
@@ -1209,6 +1213,7 @@ async fn get_track(
         bpm_by_hand,
         musicbrainz,
         deleted_at_unix_ms,
+        points_to_check,
         analysis,
         overrides,
         tag_overrides,
@@ -1401,6 +1406,7 @@ async fn put_overrides(
         }
         other => other?,
     };
+    points_checked(&state, id).await?;
     state.stations.wake_all();
     Ok(Json(load_overrides(&state, id).await?))
 }
@@ -1458,10 +1464,21 @@ async fn put_intro(
     .bind(input.intro_ms)
     .execute(&state.pool)
     .await?;
+    points_checked(&state, id).await?;
     // Queued entries of the track follow.
     state.stations.wake_all();
     let markers = crate::import::markers(&state.pool, id).await?;
     Ok(Json(markers.unwrap_or_default()))
+}
+
+/// The track's points were saved: they no longer want a look after its
+/// file was replaced.
+async fn points_checked(state: &AppState, id: u64) -> ApiResult<()> {
+    sqlx::query("UPDATE tracks SET points_to_check = FALSE WHERE id = ? AND points_to_check")
+        .bind(id)
+        .execute(&state.pool)
+        .await?;
+    Ok(())
 }
 
 /// The length of a track that is not in the trash (unknown: none).
@@ -1514,6 +1531,7 @@ async fn put_hook(
     .bind(input.hook_out_ms)
     .execute(&state.pool)
     .await?;
+    points_checked(&state, id).await?;
     let markers = crate::import::markers(&state.pool, id).await?;
     Ok(Json(markers.unwrap_or_default()))
 }

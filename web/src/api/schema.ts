@@ -3654,6 +3654,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/staging/files/replace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Replaces tracks' files with ready files of the buffer zone, as one batch
+         *     that can be undone: each file replaces the file of the track it was
+         *     uploaded for, else of the track it was found as. A file whose audio is
+         *     not its track's is skipped unless `confirm` (see the task's report).
+         *     Operators and admins.
+         */
+        post: operations["replace_files"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/staging/files/tags": {
         parameters: {
             query?: never;
@@ -7509,7 +7532,7 @@ export interface components {
             undone_by?: number | null;
         };
         /** @enum {string} */
-        BatchKind: "import" | "organize" | "undo" | "review" | "edit" | "delete" | "purge";
+        BatchKind: "import" | "organize" | "undo" | "review" | "edit" | "delete" | "purge" | "replace";
         /** @description What a batch of file operations did. */
         BatchReport: {
             /** Format: int64 */
@@ -11008,6 +11031,11 @@ export interface components {
             name: string;
             /**
              * Format: int64
+             * @description The track whose file it is to replace.
+             */
+            replaces_track_id?: number | null;
+            /**
+             * Format: int64
              * @description Size in bytes.
              */
             size: number;
@@ -12099,6 +12127,11 @@ export interface components {
         RenderRequest: {
             parts: components["schemas"]["Part"][];
         };
+        ReplaceSelection: {
+            /** @description Replace even the files whose audio is not their track's. */
+            confirm?: boolean;
+            file_ids: number[];
+        };
         /** @description A track a listener can request. */
         RequestableTrack: {
             artist?: string | null;
@@ -12982,6 +13015,12 @@ export interface components {
             received?: number | null;
             /** @description The release it is imported as (its cover is on the Cover Art Archive). */
             release_id?: string | null;
+            replacement?: components["schemas"]["StagedReplacement"] | null;
+            /**
+             * Format: int64
+             * @description The track whose file it is to replace, when uploaded for one.
+             */
+            replaces_track_id?: number | null;
             /** Format: int64 */
             size: number;
             sound_code?: string | null;
@@ -13027,8 +13066,37 @@ export interface components {
             score?: number | null;
             status: components["schemas"]["StagedIdentificationStatus"];
         };
+        /**
+         * @description How a buffer file's audio compares with the track whose file it is to
+         *     replace (`staged_files.replacement`).
+         */
+        StagedReplacement: {
+            /**
+             * Format: int32
+             * @description Milliseconds to add to a time in the track's file to get the same
+             *     sound in this one.
+             */
+            offset_ms?: number | null;
+            /** @description Why they could not be compared, when they could not. */
+            reason?: string | null;
+            /**
+             * @description Whether the audio is the track's: its points then move by
+             *     `offset_ms`. Otherwise a replacement needs a confirmation.
+             */
+            same_audio: boolean;
+            /**
+             * Format: double
+             * @description The correlation of the two files' loudness, −1 to 1.
+             */
+            score: number;
+            /**
+             * Format: int64
+             * @description The track compared with.
+             */
+            track_id: number;
+        };
         /** @enum {string} */
-        StagedStatus: "receiving" | "identifying" | "ready" | "importing" | "imported" | "discarded" | "failed";
+        StagedStatus: "receiving" | "identifying" | "ready" | "importing" | "imported" | "discarded" | "failed" | "replacing" | "replaced";
         StagedTagEdit: {
             file_ids: number[];
             /** @description Fields given back the value they had before they were edited. */
@@ -13740,6 +13808,11 @@ export interface components {
             /** @enum {string} */
             kind: "staging_import";
         } | {
+            confirm?: boolean;
+            file_ids: number[];
+            /** @enum {string} */
+            kind: "staging_replace";
+        } | {
             /** @enum {string} */
             kind: "delete";
             track_ids: number[];
@@ -14074,6 +14147,11 @@ export interface components {
             playout: components["schemas"]["EffectivePlayout"];
             /** @description Plays and last play in total and per station. */
             plays: components["schemas"]["Plays"];
+            /**
+             * @description Its file was replaced and a point dropped or no offset measured:
+             *     its points want a look, until they are saved.
+             */
+            points_to_check: boolean;
             /** @description Its play ratio and counter on each station, in the stations' order. */
             station_ratios: components["schemas"]["StationRatio"][];
             /**
@@ -22754,6 +22832,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Prepared"];
+                };
+            };
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    replace_files: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReplaceSelection"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryTask"];
                 };
             };
             "4XX": {

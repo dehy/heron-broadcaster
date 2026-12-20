@@ -366,7 +366,7 @@ pub async fn purge(
     .await?;
     let expired_batches: HashSet<u64> = sqlx::query_scalar(
         "SELECT id FROM library_batches
-         WHERE kind = 'delete' AND (? IS NULL OR created_at < NOW(6) - INTERVAL ? DAY)",
+         WHERE kind IN ('delete', 'replace') AND (? IS NULL OR created_at < NOW(6) - INTERVAL ? DAY)",
     )
     .bind(older_than_days)
     .bind(older_than_days)

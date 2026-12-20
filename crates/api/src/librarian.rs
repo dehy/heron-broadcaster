@@ -316,6 +316,9 @@ pub enum BatchKind {
     Delete,
     /// Tracks removed from the trash for good.
     Purge,
+    /// Tracks' files replaced with better ones (undone to bring the old
+    /// files back).
+    Replace,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -367,6 +370,7 @@ async fn list_batches(
                         "edit" => BatchKind::Edit,
                         "delete" => BatchKind::Delete,
                         "purge" => BatchKind::Purge,
+                        "replace" => BatchKind::Replace,
                         _ => BatchKind::Import,
                     },
                     undoes,

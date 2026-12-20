@@ -10285,6 +10285,45 @@
         }
       }
     },
+    "/api/v1/staging/files/replace": {
+      "post": {
+        "tags": [
+          "buffer"
+        ],
+        "summary": "Replaces tracks' files with ready files of the buffer zone, as one batch\nthat can be undone: each file replaces the file of the track it was\nuploaded for, else of the track it was found as. A file whose audio is\nnot its track's is skipped unless `confirm` (see the task's report).\nOperators and admins.",
+        "operationId": "replace_files",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplaceSelection"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryTask"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/staging/files/tags": {
       "post": {
         "tags": [
@@ -23045,7 +23084,8 @@
           "review",
           "edit",
           "delete",
-          "purge"
+          "purge",
+          "replace"
         ]
       },
       "BatchReport": {
@@ -31242,6 +31282,15 @@
             "type": "string",
             "description": "The file's path in what was dropped (`Album/01 Song.flac`)."
           },
+          "replaces_track_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The track whose file it is to replace.",
+            "minimum": 0
+          },
           "size": {
             "type": "integer",
             "format": "int64",
@@ -33819,6 +33868,27 @@
         },
         "additionalProperties": false
       },
+      "ReplaceSelection": {
+        "type": "object",
+        "required": [
+          "file_ids"
+        ],
+        "properties": {
+          "confirm": {
+            "type": "boolean",
+            "description": "Replace even the files whose audio is not their track's."
+          },
+          "file_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          }
+        },
+        "additionalProperties": false
+      },
       "RequestableTrack": {
         "type": "object",
         "description": "A track a listener can request.",
@@ -36053,6 +36123,26 @@
             ],
             "description": "The release it is imported as (its cover is on the Cover Art Archive)."
           },
+          "replacement": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StagedReplacement",
+                "description": "How its audio compares with the track whose file it would replace\n(`replaces_track_id`, else `duplicate_of_track_id`)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "replaces_track_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The track whose file it is to replace, when uploaded for one.",
+            "minimum": 0
+          },
           "size": {
             "type": "integer",
             "format": "int64",
@@ -36208,6 +36298,47 @@
           }
         }
       },
+      "StagedReplacement": {
+        "type": "object",
+        "description": "How a buffer file's audio compares with the track whose file it is to\nreplace (`staged_files.replacement`).",
+        "required": [
+          "track_id",
+          "same_audio",
+          "score"
+        ],
+        "properties": {
+          "offset_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Milliseconds to add to a time in the track's file to get the same\nsound in this one."
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why they could not be compared, when they could not."
+          },
+          "same_audio": {
+            "type": "boolean",
+            "description": "Whether the audio is the track's: its points then move by\n`offset_ms`. Otherwise a replacement needs a confirmation."
+          },
+          "score": {
+            "type": "number",
+            "format": "double",
+            "description": "The correlation of the two files' loudness, −1 to 1."
+          },
+          "track_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The track compared with.",
+            "minimum": 0
+          }
+        }
+      },
       "StagedStatus": {
         "type": "string",
         "enum": [
@@ -36217,7 +36348,9 @@
           "importing",
           "imported",
           "discarded",
-          "failed"
+          "failed",
+          "replacing",
+          "replaced"
         ]
       },
       "StagedTagEdit": {
@@ -38026,6 +38159,33 @@
           },
           {
             "type": "object",
+            "description": "Replaces the files of the tracks the buffer files are bound to\n(`replaces_track_id`) with them, as one `replace` batch\n(`docs/library.md#replacing-a-tracks-file`). A file whose audio is\nnot its track's is skipped unless `confirm`.",
+            "required": [
+              "file_ids",
+              "kind"
+            ],
+            "properties": {
+              "confirm": {
+                "type": "boolean"
+              },
+              "file_ids": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                }
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "staging_replace"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
             "description": "Moves tracks to the trash, as one batch (undone to restore them).",
             "required": [
               "track_ids",
@@ -38784,6 +38944,7 @@
             "type": "object",
             "required": [
               "file",
+              "points_to_check",
               "overrides",
               "tag_overrides",
               "playout",
@@ -38902,6 +39063,10 @@
               "plays": {
                 "$ref": "#/components/schemas/Plays",
                 "description": "Plays and last play in total and per station."
+              },
+              "points_to_check": {
+                "type": "boolean",
+                "description": "Its file was replaced and a point dropped or no offset measured:\nits points want a look, until they are saved."
               },
               "station_ratios": {
                 "type": "array",

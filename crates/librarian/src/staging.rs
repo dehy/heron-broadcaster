@@ -1331,7 +1331,7 @@ pub async fn cleanup(pool: &MySqlPool, roots: &Roots) -> Result<(), sqlx::Error>
     }
     let active: HashSet<u64> = sqlx::query_scalar(
         "SELECT DISTINCT group_id FROM staged_files
-         WHERE status IN ('receiving', 'identifying', 'ready', 'importing', 'failed')",
+         WHERE status IN ('receiving', 'identifying', 'ready', 'importing', 'replacing', 'failed')",
     )
     .fetch_all(pool)
     .await?

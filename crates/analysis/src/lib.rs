@@ -10,6 +10,7 @@ pub mod decode;
 pub mod fingerprint;
 #[cfg(feature = "mysql")]
 pub mod jobs;
+pub mod offset;
 pub mod opus;
 mod tempo;
 

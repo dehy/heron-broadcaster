@@ -22,9 +22,9 @@ use heron_librarian::identify::Endpoints;
 use heron_librarian::import::{self, Importer};
 use heron_librarian::journal::{self, Roots};
 use heron_librarian::layout::Layout;
-use heron_librarian::organize;
 use heron_librarian::staging::{self, Stager};
 use heron_librarian::tasks::TaskRunner;
+use heron_librarian::{organize, replace};
 use heron_library::LibraryLock;
 use heron_service::about::ConfigItem;
 use heron_service::db::{self, DatabaseHealth};
@@ -212,10 +212,13 @@ async fn run(cli: Cli, lowered: Result<(), String>) -> anyhow::Result<()> {
     // Finish what a crash interrupted before doing anything else.
     let lock = LibraryLock::acquire(&pool, SERVICE).await?;
     let recovered = match journal::recover(&pool, &roots).await {
-        Ok(_) => staging::recover(&pool, &roots)
-            .await
-            .map(|_| ())
-            .map_err(anyhow::Error::from),
+        Ok(_) => match staging::recover(&pool, &roots).await {
+            Ok(_) => replace::recover(&pool, &roots)
+                .await
+                .map(|_| ())
+                .map_err(anyhow::Error::from),
+            Err(error) => Err(error.into()),
+        },
         Err(error) => Err(error.into()),
     };
     lock.release().await?;

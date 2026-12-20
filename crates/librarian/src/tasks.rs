@@ -23,7 +23,9 @@ use crate::identify::{Endpoints, Identifier};
 use crate::journal::Roots;
 use crate::layout::Layout;
 use crate::review::{self, Choice};
-use crate::{covers, edit, import, medley, musicbrainz, organize, relations, staging, trash};
+use crate::{
+    covers, edit, import, medley, musicbrainz, organize, relations, replace, staging, trash,
+};
 
 /// Wait between looks at the table when there is nothing to do.
 const POLL: Duration = Duration::from_secs(1);
@@ -279,6 +281,9 @@ impl TaskRunner {
                 )
                 .await,
             ),
+            TaskRequest::StagingReplace { file_ids, confirm } => {
+                json(replace::replace(&self.pool, &self.roots, file_ids, *confirm).await)
+            }
             TaskRequest::Delete { track_ids } => {
                 json(trash::delete(&self.pool, &self.roots, track_ids).await)
             }

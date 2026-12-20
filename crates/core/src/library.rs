@@ -79,6 +79,15 @@ pub enum TaskRequest {
     },
     /// Imports files of the buffer zone into the library, as one batch.
     StagingImport { file_ids: Vec<u64> },
+    /// Replaces the files of the tracks the buffer files are bound to
+    /// (`replaces_track_id`) with them, as one `replace` batch
+    /// (`docs/library.md#replacing-a-tracks-file`). A file whose audio is
+    /// not its track's is skipped unless `confirm`.
+    StagingReplace {
+        file_ids: Vec<u64>,
+        #[serde(default)]
+        confirm: bool,
+    },
     /// Moves tracks to the trash, as one batch (undone to restore them).
     Delete { track_ids: Vec<u64> },
     /// Purges the whole trash now.
@@ -125,6 +134,7 @@ impl TaskRequest {
             Self::WriteTagOverrides => "write_tag_overrides",
             Self::MusicbrainzDetails { .. } => "musicbrainz_details",
             Self::StagingImport { .. } => "staging_import",
+            Self::StagingReplace { .. } => "staging_replace",
             Self::Delete { .. } => "delete",
             Self::EmptyTrash => "empty_trash",
             Self::RenderMedley { .. } => "render_medley",
@@ -351,6 +361,26 @@ pub enum StagedFlag {
     DamagedAudio,
     /// Its sample rate or channels change along it: files glued together.
     MixedStreams,
+}
+
+/// How a buffer file's audio compares with the track whose file it is to
+/// replace (`staged_files.replacement`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct StagedReplacement {
+    /// The track compared with.
+    pub track_id: u64,
+    /// Whether the audio is the track's: its points then move by
+    /// `offset_ms`. Otherwise a replacement needs a confirmation.
+    pub same_audio: bool,
+    /// Milliseconds to add to a time in the track's file to get the same
+    /// sound in this one.
+    pub offset_ms: Option<i32>,
+    /// The correlation of the two files' loudness, −1 to 1.
+    pub score: f64,
+    /// Why they could not be compared, when they could not.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
 }
 
 /// The outcome of identifying a file of the buffer zone.

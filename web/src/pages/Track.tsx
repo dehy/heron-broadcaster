@@ -25,6 +25,7 @@ import { FadeEditor } from "../components/FadeEditor";
 import { TrackLikesCard } from "../components/Likes";
 import { PlayGrids } from "../components/PlayGrids";
 import { NewCategory } from "../components/NewCategory";
+import { ReplaceFileDialog } from "../components/ReplaceFile";
 import { TaskState, useTask } from "../components/Task";
 import { TryTransition } from "../components/TryTransition";
 import {
@@ -158,6 +159,7 @@ function TrackView({ track, settings }: Readonly<{ track: TrackDetail; settings:
   const [playing, setPlaying] = useState(false);
   const [playhead, setPlayhead] = useState<number | null>(null);
   const [editingTags, setEditingTags] = useState(false);
+  const [replacing, setReplacing] = useState(false);
 
   useEffect(() => {
     setDraft(normalize(track.overrides));
@@ -281,6 +283,7 @@ function TrackView({ track, settings }: Readonly<{ track: TrackDetail; settings:
               deleting={deleteBusy}
               onQueue={(next) => enqueue.mutate(next)}
               onEditTags={() => setEditingTags(true)}
+              onReplace={() => setReplacing(true)}
               onSwitch={() => setSwitching(track.enabled ? "disable" : "enable")}
               onDelete={() => remove.mutate(undefined)}
             />
@@ -475,6 +478,7 @@ function TrackView({ track, settings }: Readonly<{ track: TrackDetail; settings:
         <TrackLikesCard trackId={track.id} />
         <PlayGrids trackId={track.id} />
       </div>
+      <ReplaceFileDialog track={track} open={replacing} onClose={() => setReplacing(false)} />
       <TagsDialog
         open={editingTags}
         onClose={() => setEditingTags(false)}
@@ -763,12 +767,13 @@ function StationRatioLine({
   );
 }
 
-/** What an operator does with the track: queue it, edit its tags, disable or enable it, delete it. */
+/** What an operator does with the track: queue it, edit its tags, replace its file, disable or enable it, delete it. */
 function TrackActions({
   track,
   deleting,
   onQueue,
   onEditTags,
+  onReplace,
   onSwitch,
   onDelete,
 }: Readonly<{
@@ -776,6 +781,7 @@ function TrackActions({
   deleting: boolean;
   onQueue: (next: boolean) => void;
   onEditTags: () => void;
+  onReplace: () => void;
   onSwitch: () => void;
   onDelete: () => void;
 }>) {
@@ -796,6 +802,9 @@ function TrackActions({
           <Icon name="edit" /> {t("track.editTags")}
         </button>
       )}
+      <button type="button" className="btn" onClick={onReplace}>
+        {t("replace.title")}
+      </button>
       <button
         type="button"
         className="btn"
@@ -878,6 +887,7 @@ function TrackBanners({
         </Banner>
       )}
       {track.silent && <Banner kind="bad">{t("track.silent")}</Banner>}
+      {track.points_to_check && <Banner kind="warn">{t("replace.pointsToCheck")}</Banner>}
       {!track.enabled && (
         <Banner kind="warn">
           {t("track.disabled")} {disabledText(track.disabled_by, track.disabled_at_unix_ms)}
