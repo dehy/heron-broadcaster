@@ -939,6 +939,43 @@ pub struct ReplaceRecovery {
     pub undone: u64,
 }
 
+/// A replacement interrupted before the new file was filed: the old file
+/// comes back from the trash and the staged file waits in the buffer zone.
+async fn roll_back(
+    pool: &MySqlPool,
+    roots: &Roots,
+    id: u64,
+    recorded: &Recorded,
+) -> Result<(), Error> {
+    if recorded.trash_path.resolve(&roots.library).is_file() {
+        journal::move_loose_file_for(
+            pool,
+            roots,
+            recorded.batch_id,
+            &recorded.trash_path,
+            &recorded.old_path,
+            Some(recorded.track_id),
+        )
+        .await?;
+    }
+    fail(pool, id, "interrupted: replace it again").await?;
+    let Some(file_id) = recorded.staged_file_id else {
+        return Ok(());
+    };
+    let (status, error) = if recorded.staged_path.resolve(&roots.staging).is_file() {
+        ("ready", "interrupted: replace it again")
+    } else {
+        ("failed", "the file is gone")
+    };
+    sqlx::query("UPDATE staged_files SET status = ?, error = ? WHERE id = ?")
+        .bind(status)
+        .bind(error)
+        .bind(file_id)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
 /// Finishes or rolls back the replacements and undos a crash interrupted.
 /// Run it at startup, after [`journal::recover`], holding the library lock.
 pub async fn recover(pool: &MySqlPool, roots: &Roots) -> Result<ReplaceRecovery, Error> {
@@ -960,32 +997,7 @@ pub async fn recover(pool: &MySqlPool, roots: &Roots) -> Result<ReplaceRecovery,
                 finish(pool, id).await?;
                 recovery.finished += 1;
             } else {
-                let in_trash = recorded.trash_path.resolve(&roots.library);
-                if in_trash.is_file() {
-                    journal::move_loose_file_for(
-                        pool,
-                        roots,
-                        recorded.batch_id,
-                        &recorded.trash_path,
-                        &recorded.old_path,
-                        Some(recorded.track_id),
-                    )
-                    .await?;
-                }
-                fail(pool, id, "interrupted: replace it again").await?;
-                if let Some(file_id) = recorded.staged_file_id {
-                    let there = recorded.staged_path.resolve(&roots.staging).is_file();
-                    sqlx::query("UPDATE staged_files SET status = ?, error = ? WHERE id = ?")
-                        .bind(if there { "ready" } else { "failed" })
-                        .bind(if there {
-                            "interrupted: replace it again"
-                        } else {
-                            "the file is gone"
-                        })
-                        .bind(file_id)
-                        .execute(pool)
-                        .await?;
-                }
+                roll_back(pool, roots, id, &recorded).await?;
                 recovery.rolled_back += 1;
             }
             continue;
