@@ -579,6 +579,8 @@ pub struct ProgrammingChange {
     #[serde(default, deserialize_with = "some_or_null")]
     #[schema(value_type = Option<f64>)]
     pub bpm: Option<Option<f64>>,
+    /// Marks them as new tracks, or not (docs/api.md#new-tracks).
+    pub new: Option<bool>,
     /// The play ratio, in tenths, 1 to 10; 0 disables the tracks, which keep
     /// their ratio.
     pub play_ratio: Option<u8>,
@@ -598,8 +600,8 @@ pub struct ProgrammingChange {
     pub daypart_days: Option<Option<u8>>,
 }
 
-/// Sets the mood, sound code, tempo, play ratio or own daypart separation
-/// of every selected track. Operators and admins.
+/// Sets the mood, sound code, new flag, tempo, play ratio or own daypart
+/// separation of every selected track. Operators and admins.
 #[utoipa::path(post, path = "/tracks/programming", tag = "library",
     request_body = ProgrammingChange,
     responses((status = 200, body = SelectionResult), (status = "4XX", body = ErrorBody)))]
@@ -611,6 +613,7 @@ async fn apply_programming(
     let shared = change.mood.is_some()
         || change.sound_code.is_some()
         || change.bpm.is_some()
+        || change.new.is_some()
         || change.dayparts.is_some()
         || change.daypart_days.is_some();
     if shared || change.station_id.is_none() {
@@ -663,7 +666,11 @@ async fn apply_programming(
         dayparts.push(("daypart_days", value));
     }
     let disable = check_ratio(None, change.play_ratio)? == Some(false);
-    if columns.is_empty() && dayparts.is_empty() && change.play_ratio.is_none() {
+    if columns.is_empty()
+        && dayparts.is_empty()
+        && change.new.is_none()
+        && change.play_ratio.is_none()
+    {
         return Err(ApiError::Invalid("nothing to set".to_owned()));
     }
     let ids = change
@@ -715,6 +722,15 @@ async fn apply_programming(
             query.push(format!(
                 " ON DUPLICATE KEY UPDATE {column} = VALUES({column})"
             ));
+            let result = query.build().execute(&mut *tx).await?;
+            changed += result.rows_affected().min(chunk.len() as u64);
+        }
+        if let Some(new) = change.new {
+            let mut query = QueryBuilder::new("INSERT INTO track_programming (track_id, is_new) ");
+            query.push_values(chunk, |mut row, id| {
+                row.push_bind(*id).push_bind(new);
+            });
+            query.push(" ON DUPLICATE KEY UPDATE is_new = VALUES(is_new)");
             let result = query.build().execute(&mut *tx).await?;
             changed += result.rows_affected().min(chunk.len() as u64);
         }

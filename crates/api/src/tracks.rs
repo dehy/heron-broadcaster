@@ -149,6 +149,8 @@ pub struct TrackQuery {
     pub era: Option<String>,
     pub mood: Option<String>,
     pub sound_code: Option<String>,
+    /// `true`: the new tracks (docs/api.md#new-tracks); `false`: the others.
+    pub new: Option<bool>,
     pub genre: Option<String>,
     pub year_min: Option<u16>,
     pub year_max: Option<u16>,
@@ -244,6 +246,8 @@ pub struct TrackSummary {
     pub bpm: Option<f64>,
     pub mood: Option<String>,
     pub sound_code: Option<String>,
+    /// Marked as new by hand, until cleared (docs/api.md#new-tracks).
+    pub new: bool,
     /// The lowest and highest peak between the cue points, in dBFS (−72:
     /// that or below); none until computed from the waveform.
     pub level_min_db: Option<f64>,
@@ -381,6 +385,7 @@ impl ListContext {
         self.push_era(query);
         query.push(
             " AS era, CAST(COALESCE(p.bpm, a.bpm) AS DOUBLE) AS bpm, p.mood, p.sound_code,
+              COALESCE(p.is_new, FALSE) AS new,
               CAST(l.min_db AS DOUBLE) AS level_min_db, CAST(l.max_db AS DOUBLE) AS level_max_db,
               CAST(COALESCE(p.play_ratio, 10) AS UNSIGNED) AS play_ratio,
               p.dayparts, p.daypart_days,
@@ -608,9 +613,14 @@ impl ListContext {
         self.push_ranges(query, params);
     }
 
-    /// Mood, sound code, genre, and the ranges of year, BPM, ratio, likes
-    /// and votes; a track's own dayparts.
+    /// New or not, mood, sound code, genre, and the ranges of year, BPM,
+    /// ratio, likes and votes; a track's own dayparts.
     fn push_ranges(&self, query: &mut QueryBuilder<sqlx::MySql>, params: &TrackQuery) {
+        if let Some(new) = params.new {
+            query
+                .push(" AND COALESCE(p.is_new, FALSE) = ")
+                .push_bind(new);
+        }
         for (column, value) in [
             ("p.mood", &params.mood),
             ("p.sound_code", &params.sound_code),

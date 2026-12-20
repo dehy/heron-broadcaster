@@ -203,6 +203,8 @@ pub struct PayloadTrack {
     pub cover_url: Option<String>,
     /// Its MusicBrainz identifiers; `null` when it has none.
     pub musicbrainz: Option<crate::musicbrainz_ids::MusicBrainzIds>,
+    /// Marked as new by the station (docs/api.md#new-tracks).
+    pub new: bool,
     pub duration_ms: u32,
     pub deck: DeckName,
     pub source: PlaySource,
@@ -281,6 +283,7 @@ impl Payload {
                 album: track.album.clone(),
                 cover_url: None,
                 musicbrainz: None,
+                new: false,
                 duration_ms: track.duration_ms,
                 deck,
                 source: track.source,
@@ -380,6 +383,7 @@ impl Payload {
             "title" => text(track.and_then(|track| track.title.as_ref())),
             "album" => text(track.and_then(|track| track.album.as_ref())),
             "cover_url" => text(track.and_then(|track| track.cover_url.as_ref())),
+            "new" => track.map(|track| track.new.to_string()).unwrap_or_default(),
             "duration_ms" => track
                 .map(|track| track.duration_ms.to_string())
                 .unwrap_or_default(),
@@ -451,7 +455,7 @@ impl Payload {
 }
 
 /// The placeholders a body template can use.
-pub const PLACEHOLDERS: [&str; 33] = [
+pub const PLACEHOLDERS: [&str; 34] = [
     "event",
     "station",
     "delivery_id",
@@ -479,6 +483,7 @@ pub const PLACEHOLDERS: [&str; 33] = [
     "dedication_from",
     "dedication_to",
     "dedication_message",
+    "new",
     "musicbrainz.recording_id",
     "musicbrainz.release_id",
     "musicbrainz.release_group_id",
@@ -756,6 +761,7 @@ impl Webhooks {
                 Err(error) => tracing::warn!(%error, "cannot read the cover"),
             }
             track.musicbrainz = crate::musicbrainz_ids::of(&self.pool, track.track_id).await;
+            track.new = crate::public::is_new(&self.pool, track.track_id).await;
         }
         let mut queued = false;
         for id in matching {
@@ -1799,6 +1805,17 @@ mod tests {
     }
 
     #[test]
+    fn tracks_say_whether_they_are_new() {
+        let mut started = Payload::of(&ended(EndReason::Finished));
+        assert_eq!(render("[{{new}}]", "text/plain", &started), "[false]");
+        started.track.as_mut().unwrap().new = true;
+        let body: serde_json::Value = serde_json::from_str(&body_default(&started)).unwrap();
+        assert_eq!(body["track"]["new"], true);
+        assert_eq!(render("[{{ new }}]", "text/plain", &started), "[true]");
+        assert_eq!(render("[{{new}}]", "text/plain", &Payload::ping()), "[]");
+    }
+
+    #[test]
     fn tracks_carry_their_musicbrainz_identifiers() {
         let mut started = Payload::of(&ended(EndReason::Finished));
         let body: serde_json::Value = serde_json::from_str(&body_default(&started)).unwrap();
@@ -1875,6 +1892,7 @@ mod tests {
             album: None,
             cover_url: None,
             musicbrainz: None,
+            new: true,
             duration_ms: 212_000,
             planned_start_unix_ms: 1_792_918_037_000,
         }];
@@ -1889,6 +1907,7 @@ mod tests {
         assert_eq!(value["at"], 1_792_918_037_000u64);
         assert_eq!(value["all"][0]["artist"], "Jamiroquai");
         assert_eq!(value["all"][0]["position"], 0);
+        assert_eq!(value["all"][0]["new"], true);
         // The default body carries the array; track events do not.
         let default: serde_json::Value = serde_json::from_str(&body_default(&payload)).unwrap();
         assert_eq!(default["event"], "queue.changed");

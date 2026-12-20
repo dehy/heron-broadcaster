@@ -1291,10 +1291,12 @@ async fn forget_preparation(pool: &MySqlPool, id: u64) -> Result<(), sqlx::Error
         .bind(id)
         .execute(pool)
         .await?;
-    sqlx::query("UPDATE staged_files SET mood = NULL, sound_code = NULL WHERE id = ?")
-        .bind(id)
-        .execute(pool)
-        .await?;
+    sqlx::query(
+        "UPDATE staged_files SET mood = NULL, sound_code = NULL, is_new = FALSE WHERE id = ?",
+    )
+    .bind(id)
+    .execute(pool)
+    .await?;
     Ok(())
 }
 

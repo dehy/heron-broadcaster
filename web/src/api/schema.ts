@@ -3644,7 +3644,7 @@ export interface paths {
         put?: never;
         /**
          * Prepares files of the buffer zone for when they are imported: the
-         *     categories, labels, mood and sound code their tracks get. Files being
+         *     categories, labels, mood, sound code and new flag their tracks get. Files being
          *     imported, or no longer in the buffer, are refused. Operators and admins.
          */
         post: operations["prepare_files"];
@@ -6167,8 +6167,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Sets the mood, sound code, tempo, play ratio or own daypart separation
-         *     of every selected track. Operators and admins.
+         * Sets the mood, sound code, new flag, tempo, play ratio or own daypart
+         *     separation of every selected track. Operators and admins.
          */
         post: operations["apply_programming"];
         delete?: never;
@@ -11645,6 +11645,8 @@ export interface components {
             file_ids: number[];
             /** @description A value of the mood scale, or `null` to clear it. Missing: kept. */
             mood?: string | null;
+            /** @description Whether their tracks are new tracks (docs/api.md#new-tracks). */
+            new?: boolean | null;
             /** @description Categories the files are taken out of. */
             remove_categories?: number[];
             remove_labels?: number[];
@@ -11685,6 +11687,8 @@ export interface components {
             dayparts?: number | null;
             /** @description A value of the mood scale, or `null` to clear it. Missing: kept. */
             mood?: string | null;
+            /** @description Marks them as new tracks, or not (docs/api.md#new-tracks). */
+            new?: boolean | null;
             /**
              * Format: int32
              * @description The play ratio, in tenths, 1 to 10; 0 disables the tracks, which keep
@@ -11749,6 +11753,8 @@ export interface components {
              */
             ended_at_unix_ms?: number | null;
             musicbrainz?: components["schemas"]["MusicBrainzIds"] | null;
+            /** @description Marked as new by the station, now. */
+            new: boolean;
             /** Format: int64 */
             started_at_unix_ms: number;
             title?: string | null;
@@ -11773,6 +11779,8 @@ export interface components {
             duration_ms: number;
             match?: components["schemas"]["OnAirMatch"] | null;
             musicbrainz?: components["schemas"]["MusicBrainzIds"] | null;
+            /** @description Marked as new by the station (docs/api.md#new-tracks). */
+            new: boolean;
             /** Format: int64 */
             position_ms: number;
             /** Format: int64 */
@@ -13005,6 +13013,8 @@ export interface components {
             mood?: string | null;
             /** @description Its path in the upload, or in the incoming folder. */
             name: string;
+            /** @description Its track is a new track (docs/api.md#new-tracks). */
+            new: boolean;
             own_tags?: components["schemas"]["StagedTags"] | null;
             /** @description Where the layout would file it in the library today. */
             planned_path?: string | null;
@@ -14449,6 +14459,8 @@ export interface components {
             mood?: string | null;
             /** @description Tracks never played. */
             never_played?: boolean | null;
+            /** @description `true`: the new tracks (docs/api.md#new-tracks); `false`: the others. */
+            new?: boolean | null;
             /** @description Tracks in no category. */
             no_category?: boolean | null;
             /**
@@ -14605,6 +14617,8 @@ export interface components {
             likes: number;
             missing: boolean;
             mood?: string | null;
+            /** @description Marked as new by hand, until cleared (docs/api.md#new-tracks). */
+            new: boolean;
             /** @description Relative to the library root. */
             path: string;
             /** Format: int64 */
@@ -14746,6 +14760,8 @@ export interface components {
              */
             duration_ms: number;
             musicbrainz?: components["schemas"]["MusicBrainzIds"] | null;
+            /** @description Marked as new by the station, filled by [`fill_details`]. */
+            new: boolean;
             /**
              * Format: int64
              * @description When it should start, crossfades included, as the Queue page shows it.
@@ -28783,6 +28799,8 @@ export interface operations {
                 era?: string;
                 mood?: string;
                 sound_code?: string;
+                /** @description `true`: the new tracks (docs/api.md#new-tracks); `false`: the others. */
+                new?: boolean;
                 genre?: string;
                 year_min?: number;
                 year_max?: number;

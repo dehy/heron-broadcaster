@@ -5,6 +5,7 @@
 //! only (decks A and B, not the FX player, and not tracks whose category
 //! type sends no metadata, such as jingles), without IDs or paths.
 
+use std::collections::HashSet;
 use std::time::SystemTime;
 
 use axum::Json;
@@ -31,6 +32,8 @@ pub struct PublicTrack {
     pub cover_url: Option<String>,
     /// Its MusicBrainz identifiers; `null` when it has none.
     pub musicbrainz: Option<crate::musicbrainz_ids::MusicBrainzIds>,
+    /// Marked as new by the station (docs/api.md#new-tracks).
+    pub new: bool,
     pub started_at_unix_ms: u64,
     /// From the cue-in to the cue-out.
     pub duration_ms: u64,
@@ -65,6 +68,8 @@ pub struct PublicPlay {
     /// Its MusicBrainz identifiers; `null` when it has none.
     #[sqlx(skip)]
     pub musicbrainz: Option<crate::musicbrainz_ids::MusicBrainzIds>,
+    /// Marked as new by the station, now.
+    pub new: bool,
     pub started_at_unix_ms: i64,
     /// Missing while the track plays.
     pub ended_at_unix_ms: Option<i64>,
@@ -85,6 +90,8 @@ pub struct UpcomingTrack {
     /// Its MusicBrainz identifiers, filled by [`fill_details`]; `null` when
     /// it has none.
     pub musicbrainz: Option<crate::musicbrainz_ids::MusicBrainzIds>,
+    /// Marked as new by the station, filled by [`fill_details`].
+    pub new: bool,
     /// From the cue-in to the cue-out.
     pub duration_ms: u64,
     /// When it should start, crossfades included, as the Queue page shows it.
@@ -124,6 +131,7 @@ pub fn upcoming(player: &PlayerState, now_ms: u64) -> Vec<(u64, UpcomingTrack)> 
                     album: track.album.clone(),
                     cover_url: None,
                     musicbrainz: None,
+                    new: false,
                     duration_ms: u64::try_from(crate::rotation::planned_length_ms(entry))
                         .unwrap_or(0),
                     planned_start_unix_ms: u64::try_from(at).unwrap_or(0),
@@ -133,8 +141,8 @@ pub fn upcoming(player: &PlayerState, now_ms: u64) -> Vec<(u64, UpcomingTrack)> 
         .collect()
 }
 
-/// Gives upcoming tracks their cover addresses and MusicBrainz
-/// identifiers. Without them when the database cannot be read: the list
+/// Gives upcoming tracks their cover addresses, MusicBrainz identifiers
+/// and new flags. Without them when the database cannot be read: the list
 /// matters more.
 pub async fn fill_details(pool: &sqlx::MySqlPool, station_id: u64, tracks: &mut [UpcomingTrack]) {
     let ids: Vec<u64> = tracks.iter().filter_map(|track| track.track_id).collect();
@@ -148,11 +156,58 @@ pub async fn fill_details(pool: &sqlx::MySqlPool, station_id: u64, tracks: &mut 
     }
     match crate::musicbrainz_ids::load(pool, &ids).await {
         Ok(found) => {
-            for track in tracks {
+            for track in tracks.iter_mut() {
                 track.musicbrainz = track.track_id.and_then(|id| found.get(&id).cloned());
             }
         }
         Err(error) => tracing::warn!(%error, "cannot read the MusicBrainz identifiers"),
+    }
+    match new_tracks(pool, &ids).await {
+        Ok(new) => {
+            for track in tracks {
+                track.new = track.track_id.is_some_and(|id| new.contains(&id));
+            }
+        }
+        Err(error) => tracing::warn!(%error, "cannot read the new tracks"),
+    }
+}
+
+/// Which of these tracks are new tracks (docs/api.md#new-tracks).
+pub async fn new_tracks(
+    pool: &sqlx::MySqlPool,
+    track_ids: &[u64],
+) -> Result<HashSet<u64>, sqlx::Error> {
+    if track_ids.is_empty() {
+        return Ok(HashSet::new());
+    }
+    let mut query = sqlx::QueryBuilder::new(
+        "SELECT track_id FROM track_programming WHERE is_new AND track_id IN (",
+    );
+    let mut separated = query.separated(", ");
+    for id in track_ids {
+        separated.push_bind(*id);
+    }
+    query.push(")");
+    Ok(query
+        .build_query_scalar()
+        .fetch_all(pool)
+        .await?
+        .into_iter()
+        .collect())
+}
+
+/// Whether a track is a new track; `false` when the database cannot be
+/// read: what plays matters more.
+pub async fn is_new(pool: &sqlx::MySqlPool, track_id: Option<u64>) -> bool {
+    let Some(id) = track_id else {
+        return false;
+    };
+    match new_tracks(pool, &[id]).await {
+        Ok(new) => new.contains(&id),
+        Err(error) => {
+            tracing::warn!(%error, "cannot read the new tracks");
+            false
+        }
     }
 }
 
@@ -222,6 +277,7 @@ pub async fn now_playing_of(state: &AppState, station: &Station) -> NowPlaying {
                     album: track.album.clone(),
                     cover_url: None,
                     musicbrainz: None,
+                    new: false,
                     started_at_unix_ms: now.saturating_sub(deck.position_ms),
                     duration_ms: deck.length_ms,
                     position_ms: deck.position_ms,
@@ -267,6 +323,7 @@ pub async fn now_playing_of(state: &AppState, station: &Station) -> NowPlaying {
             Err(error) => tracing::warn!(%error, "cannot read the cover"),
         }
         track.musicbrainz = crate::musicbrainz_ids::of(&state.pool, track_id).await;
+        track.new = is_new(&state.pool, track_id).await;
     }
     NowPlaying {
         now: track,
@@ -326,9 +383,11 @@ async fn public_history(
     let mut sql = sqlx::QueryBuilder::new(
         "SELECT h.track_id, COALESCE(h.artist, t.artist) AS artist,
                 COALESCE(h.title, t.title) AS title, t.album,
+                COALESCE(p.is_new, FALSE) AS new,
                 CAST(UNIX_TIMESTAMP(h.started_at) * 1000 AS SIGNED) AS started_at_unix_ms,
                 CAST(UNIX_TIMESTAMP(h.ended_at) * 1000 AS SIGNED) AS ended_at_unix_ms
          FROM play_history h LEFT JOIN tracks t ON t.id = h.track_id
+              LEFT JOIN track_programming p ON p.track_id = h.track_id
          WHERE h.deck <> 'fx' AND h.station_id = ",
     );
     sql.push_bind(station.id())
@@ -387,6 +446,7 @@ async fn last_song(
                 album,
                 cover_url: None,
                 musicbrainz: None,
+                new: false,
                 started_at_unix_ms: started,
                 duration_ms: u64::from(duration_ms.unwrap_or(0)),
                 position_ms: now.saturating_sub(started),

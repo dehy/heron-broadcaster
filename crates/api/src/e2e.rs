@@ -3287,6 +3287,53 @@ async fn track_details_labels_programming_and_tags() {
     assert_eq!(detail["bpm"], 98.4);
     assert_eq!(detail["bpm_by_hand"], 98.4);
     assert_eq!(admin.get("/tracks?mood=3").await["total"], 2);
+    // New tracks: one by ID, then by filters; cleared on one.
+    assert_eq!(detail["new"], false);
+    let (status, _) = viewer
+        .send(
+            Method::POST,
+            "/tracks/programming",
+            json!({"selection": {"track_ids": [a]}, "new": true}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, set) = admin
+        .send(
+            Method::POST,
+            "/tracks/programming",
+            json!({"selection": {"track_ids": [a]}, "new": true}),
+        )
+        .await;
+    assert_eq!(
+        (status, &set["changed"]),
+        (StatusCode::OK, &json!(1)),
+        "{set}"
+    );
+    assert_eq!(admin.get(&format!("/tracks/{a}")).await["new"], true);
+    assert_eq!(admin.get("/tracks?new=true").await["items"][0]["id"], a);
+    let (status, _) = admin
+        .send(
+            Method::POST,
+            "/tracks/programming",
+            json!({"selection": {"filters": {"mood": "3"}}, "new": true}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(admin.get("/tracks?new=true").await["total"], 2);
+    admin
+        .send(
+            Method::POST,
+            "/tracks/programming",
+            json!({"selection": {"track_ids": [b]}, "new": false}),
+        )
+        .await;
+    let new_ones = admin.get("/tracks?new=true").await;
+    assert_eq!(
+        (&new_ones["total"], &new_ones["items"][0]["id"]),
+        (&json!(1), &json!(a)),
+        "{new_ones}"
+    );
+    assert_eq!(admin.get("/tracks?new=false&mood=3").await["total"], 1);
     let by_code = admin.get("/tracks?q=Bulk&sort=sound_code&limit=3").await;
     assert_eq!(
         by_code["items"][0]["sound_code"], "soft",
@@ -3775,6 +3822,7 @@ async fn uploads_wait_in_the_buffer_zone_until_imported() {
         "add_labels": [live["id"]],
         "mood": "4",
         "sound_code": "hard",
+        "new": true,
     });
     let (status, _) = viewer
         .send(
@@ -3813,8 +3861,8 @@ async fn uploads_wait_in_the_buffer_zone_until_imported() {
     assert_eq!(song["categories"][0]["weight"], 2.0);
     assert_eq!(song["labels"][0]["name"], "live");
     assert_eq!(
-        (&song["mood"], &song["sound_code"]),
-        (&json!("4"), &json!(null))
+        (&song["mood"], &song["sound_code"], &song["new"]),
+        (&json!("4"), &json!(null), &json!(true))
     );
     // Tags edited: the librarian works the path out again.
     let (status, _) = admin
@@ -10628,6 +10676,17 @@ async fn covers_are_set_by_hand_shown_and_backed_up() {
         .await
         .unwrap();
     }
+    sqlx::query("INSERT INTO track_programming (track_id, is_new) VALUES (?, TRUE)")
+        .bind(t[2])
+        .execute(pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        crate::public::new_tracks(pool, &[t[0], t[2]])
+            .await
+            .unwrap(),
+        std::collections::HashSet::from([t[2]])
+    );
     let plays = station.client().get("/public/history").await;
     let logo_hash: Vec<u8> = sqlx::query_scalar("SELECT logo_hash FROM stations WHERE id = 1")
         .fetch_one(pool)
@@ -10648,6 +10707,19 @@ async fn covers_are_set_by_hand_shown_and_backed_up() {
             .unwrap()
     };
     assert_eq!(cover_of(&plays, "Track 3"), json!(logo), "{plays}");
+    let new_of = |title: &str| {
+        plays
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|play| play["title"] == title)
+            .map(|play| play["new"].clone())
+            .unwrap()
+    };
+    assert_eq!(
+        (new_of("Track 1"), new_of("Track 3")),
+        (json!(false), json!(true))
+    );
     assert_eq!(
         cover_of(&plays, "Track 1"),
         json!(format!("https://radio.example.org{url}"))

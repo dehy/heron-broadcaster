@@ -857,9 +857,9 @@ async fn give_preparation(
     .execute(&mut **tx)
     .await?;
     sqlx::query(
-        "INSERT INTO track_programming (track_id, mood, sound_code)
-         SELECT ?, mood, sound_code FROM staged_files
-         WHERE id = ? AND (mood IS NOT NULL OR sound_code IS NOT NULL)",
+        "INSERT INTO track_programming (track_id, mood, sound_code, is_new)
+         SELECT ?, mood, sound_code, is_new FROM staged_files
+         WHERE id = ? AND (mood IS NOT NULL OR sound_code IS NOT NULL OR is_new)",
     )
     .bind(track_id)
     .bind(file_id)
