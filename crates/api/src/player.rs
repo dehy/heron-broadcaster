@@ -205,13 +205,14 @@ async fn enqueue(
             return Err(matches::between());
         }
     }
-    let tracks = station
+    let (ids, linked) = station
         .queue
-        .tracks(&request.track_ids, PlaySource::Manual)
+        .by_hand(&request.track_ids, request.position)
         .await?;
+    let tracks = station.queue.tracks(&ids, PlaySource::Manual).await?;
     let entry_ids = station
         .engine
-        .enqueue(tracks, request.position, Vec::new())
+        .enqueue(tracks, request.position, linked)
         .await?;
     tracing::info!(user = %user.username, tracks = ?request.track_ids, "queued");
     Ok(Json(EnqueueResponse { entry_ids }))

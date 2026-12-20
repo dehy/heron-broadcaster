@@ -1937,6 +1937,166 @@ async fn linked_clock_slots_queue_a_jingle_with_its_track() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn new_tracks_get_their_jingle_by_hand_and_from_rotation() {
+    let Some(station) = Station::start().await else {
+        return;
+    };
+    let admin = station.signed_in("admin").await;
+    let t = &station.tracks;
+    let mut categories = Vec::new();
+    for (name, members) in [("Jingles", &t[..2]), ("Songs", &t[2..])] {
+        let (status, category) = admin
+            .send(Method::POST, "/categories", json!({"name": name}))
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{category}");
+        for track in members {
+            let (status, _) = admin
+                .send(
+                    Method::PUT,
+                    &format!("/tracks/{track}/categories"),
+                    json!([{"category_id": category["id"]}]),
+                )
+                .await;
+            assert_eq!(status, StatusCode::OK);
+        }
+        categories.push(category["id"].as_u64().unwrap());
+    }
+    let (jingles, songs) = (categories[0], categories[1]);
+    let (status, _) = admin
+        .send(
+            Method::PUT,
+            "/settings/queue",
+            json!({"autofill": false, "min_queued": 4}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = admin.request(Method::DELETE, "/queue", None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let new = t[2];
+    let (status, body) = admin
+        .send(
+            Method::POST,
+            "/tracks/programming",
+            json!({"selection": {"track_ids": [new]}, "new": true}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let admin = &admin;
+    let rotation = |new_tracks: Value| async move {
+        admin
+            .send(
+                Method::PUT,
+                "/settings/rotation",
+                json!({"new_tracks": new_tracks}),
+            )
+            .await
+    };
+    let (status, body) =
+        rotation(json!({"jingle_category_id": jingles, "every_minutes": 1441})).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    let (status, body) = rotation(json!({"jingle_category_id": 999_999})).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+
+    // Without a category, a new track is queued alone.
+    let (status, body) = admin
+        .send(Method::POST, "/queue", json!({"track_ids": [new]}))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["entry_ids"].as_array().unwrap().len(), 1);
+    let (status, _) = admin.request(Method::DELETE, "/queue", None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    // Queued by hand: its jingle in front, linked to it; another track
+    // queued alone.
+    let (status, body) = rotation(json!({"jingle_category_id": jingles, "every_minutes": 0})).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, body) = admin
+        .send(Method::POST, "/queue", json!({"track_ids": [t[3], new]}))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let ids: Vec<u64> = body["entry_ids"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|id| id.as_u64().unwrap())
+        .collect();
+    assert_eq!(ids.len(), 3, "{body}");
+    let queue = admin.get("/queue").await;
+    let waiting = waiting_tracks(&queue);
+    let at = waiting.iter().position(|track| *track == new).unwrap();
+    assert!(t[..2].contains(&waiting[at - 1]), "{queue}");
+    assert_eq!(queue[at - 1]["linked_to"], queue[at]["entry_id"], "{queue}");
+    assert_eq!(waiting[at - 2], t[3], "{queue}");
+    // A jingle of its category queued within its minutes: none.
+    let (status, _) = rotation(json!({"jingle_category_id": jingles, "every_minutes": 30})).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, body) = admin
+        .send(Method::POST, "/queue", json!({"track_ids": [new]}))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["entry_ids"].as_array().unwrap().len(), 1, "{body}");
+
+    // From rotation: songs only, the new one with its jingle.
+    let (status, _) = rotation(json!({"jingle_category_id": jingles, "every_minutes": 0})).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, clock) = admin
+        .send(
+            Method::POST,
+            "/clocks",
+            json!({"name": "Songs", "slots": [{"category_id": songs}]}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{clock}");
+    let clock_id = clock["id"].as_u64().unwrap();
+    let week: Vec<Value> = (1..=7)
+        .flat_map(|day| {
+            (0..24).map(move |hour| json!({"day_of_week": day, "hour": hour, "clock_id": clock_id}))
+        })
+        .collect();
+    let (status, _) = admin.send(Method::PUT, "/schedule", json!(week)).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = admin.request(Method::DELETE, "/queue", None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _) = admin
+        .send(
+            Method::PUT,
+            "/settings/queue",
+            json!({"autofill": true, "min_queued": 4}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let jingle = eventually(
+        "a new track rotation picked, with its jingle",
+        Duration::from_secs(20),
+        || async {
+            let picks = admin.get("/rotation/picks?limit=100").await;
+            picks
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|pick| pick["explanation"]["new_track_jingle"] == true)
+                .cloned()
+        },
+    )
+    .await;
+    assert!(
+        t[..2].contains(&jingle["track_id"].as_u64().unwrap()),
+        "{jingle}"
+    );
+    assert_eq!(jingle["explanation"]["linked"], true, "{jingle}");
+    eventually("the jingle queued", Duration::from_secs(20), || async {
+        let queue = admin.get("/queue").await;
+        let waiting = waiting_tracks(&queue);
+        waiting
+            .iter()
+            .position(|track| *track == new)
+            .filter(|at| *at > 0 && queue[at - 1]["linked_to"] == queue[at]["entry_id"])
+    })
+    .await;
+    station.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn queued_tracks_follow_the_library() {
     let Some(station) = Station::start().await else {
         return;

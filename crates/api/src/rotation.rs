@@ -331,6 +331,15 @@ pub async fn load_library(pool: &MySqlPool, station_id: u64) -> ApiResult<Librar
             Vec::new()
         }
     };
+    // Only what the jingle in front of new tracks needs.
+    if library.settings.new_tracks.jingle_category_id.is_some() {
+        library.new_tracks =
+            sqlx::query_scalar::<_, u64>("SELECT track_id FROM track_programming WHERE is_new")
+                .fetch_all(pool)
+                .await?
+                .into_iter()
+                .collect();
+    }
     Ok(library)
 }
 

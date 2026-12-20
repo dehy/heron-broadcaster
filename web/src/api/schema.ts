@@ -9148,6 +9148,11 @@ export interface components {
             /** @description Applied: least recently played at step 10. */
             method: components["schemas"]["Method"];
             /**
+             * @description The jingle queued in front of a new track
+             *     (`docs/rotation.md#new-tracks-jingle`), linked to it.
+             */
+            new_track_jingle?: boolean;
+            /**
              * Format: int32
              * @description Tracks in the slot's category.
              */
@@ -11024,6 +11029,18 @@ export interface components {
             /** @description What the token is for. */
             name: string;
         };
+        /** @description The jingle queued in front of a new track. */
+        NewTracks: {
+            /**
+             * Format: int32
+             * @description At most one of its jingles in this many minutes, 0 to
+             *     [`NewTracks::MAX_MINUTES`] (0: in front of every new track).
+             * @default 30
+             */
+            every_minutes: number;
+            /** @default null */
+            jingle_category_id: components["schemas"]["u64"] | null;
+        };
         NewUpload: {
             /** Format: int64 */
             group_id: number;
@@ -12310,6 +12327,14 @@ export interface components {
              * @default []
              */
             kept_out_category_ids: components["schemas"]["u64"][];
+            /**
+             * @description The jingle in front of new tracks (`docs/rotation.md#new-tracks-jingle`).
+             * @default {
+             *       "every_minutes": 30,
+             *       "jingle_category_id": null
+             *     }
+             */
+            new_tracks: components["schemas"]["NewTracks"];
             /**
              * @default {
              *       "album_min": 60,

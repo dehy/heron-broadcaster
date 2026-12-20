@@ -163,6 +163,10 @@ pub struct Explanation {
     /// outside the clock: the Featured artist's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub show_at_unix_ms: Option<i64>,
+    /// The jingle queued in front of a new track
+    /// (`docs/rotation.md#new-tracks-jingle`), linked to it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub new_track_jingle: bool,
 }
 
 /// A track another station's play or planned track held back.
@@ -837,6 +841,7 @@ fn fill(
             fill: None,
             lookahead: None,
             show_at_unix_ms: None,
+            new_track_jingle: false,
         };
         return Ok((track.id, explanation, cut));
     }
@@ -1293,6 +1298,52 @@ pub fn from_category(
         medley_cut: None,
         start_at_ms: None,
     })
+}
+
+/// The jingle queued at `at_ms` in front of `track`, linked to it, when
+/// `track` is new (`docs/rotation.md#new-tracks-jingle`): the least
+/// recently played of the station's new tracks' jingle category,
+/// restrictions applied, separation rules not. `None` without that
+/// category, when one of its jingles plays within its minutes of `at_ms`
+/// (`history` holds the queue), or when what plays just before is of its
+/// type and that type never plays twice in a row.
+pub fn new_track_jingle(
+    library: &Library,
+    history: &History,
+    at_ms: i64,
+    track: TrackId,
+    rng: &mut Rng,
+) -> Option<Pick> {
+    let settings = &library.settings.new_tracks;
+    let category = settings.jingle_category_id?;
+    if !library.new_tracks.contains(&track) {
+        return None;
+    }
+    let members = &library.categories.get(&category)?.members;
+    let since = at_ms - i64::from(settings.every_minutes) * 60_000;
+    let recent = history.plays().iter().any(|play| {
+        play.start_ms > since
+            && play
+                .track
+                .is_some_and(|played| members.iter().any(|member| member.track == played))
+    });
+    if settings.every_minutes > 0 && recent {
+        return None;
+    }
+    if let Some(kind) = library.no_two_in_a_row.get(&category) {
+        let same_type = history.previous(at_ms).is_some_and(|play| {
+            play.categories
+                .iter()
+                .any(|other| library.no_two_in_a_row.get(other) == Some(kind))
+        });
+        if same_type {
+            return None;
+        }
+    }
+    let mut pick = from_category(library, history, at_ms, category, &[], false, rng)?;
+    pick.explanation.linked = true;
+    pick.explanation.new_track_jingle = true;
+    Some(pick)
 }
 
 /// The next exact time ahead of a pick, for [`lookahead`].
@@ -2374,6 +2425,46 @@ mod tests {
         assert!(from_category(&library, &history, at, 2, &[], true, &mut rng).is_none());
         let pick = from_category(&library, &history, at, 2, &[], false, &mut rng).unwrap();
         assert_eq!(pick.explanation.category_id, Some(2));
+    }
+
+    #[test]
+    fn new_tracks_get_a_jingle_at_most_every_so_often_never_after_a_jingle() {
+        // Category 2 holds the jingles, a type never twice in a row; track
+        // 11 is new, 13 is not.
+        let mut library = library(vec![slot(3, Method::Random)]);
+        library.no_two_in_a_row = HashMap::from([(2, 7)]);
+        library.new_tracks.insert(11);
+        let mut rng = Rng::new(3);
+        let mut history = History::default();
+        history.push(Play::of(&library.tracks[&12], 9 * HOUR));
+        let at = 9 * HOUR + 4 * MIN;
+        // No category: off.
+        assert!(new_track_jingle(&library, &history, at, 11, &mut rng).is_none());
+        library.settings.new_tracks.jingle_category_id = Some(2);
+        let pick = new_track_jingle(&library, &history, at, 11, &mut rng).unwrap();
+        assert!((6..=10).contains(&pick.track), "{}", pick.track);
+        assert!(pick.explanation.linked && pick.explanation.new_track_jingle);
+        assert_eq!(pick.position, None);
+        assert!(new_track_jingle(&library, &history, at, 13, &mut rng).is_none());
+
+        // One of its jingles 20 minutes before: not within 30, within 15.
+        history.push(Play::of(&library.tracks[&6], at - 20 * MIN));
+        assert!(new_track_jingle(&library, &history, at, 11, &mut rng).is_none());
+        library.settings.new_tracks.every_minutes = 15;
+        assert!(new_track_jingle(&library, &history, at, 11, &mut rng).is_some());
+        // Queued after it counts too.
+        let mut queued = history.clone();
+        queued.push(Play::of(&library.tracks[&7], at + 5 * MIN));
+        assert!(new_track_jingle(&library, &queued, at, 11, &mut rng).is_none());
+        // Right after a jingle (of any category of the type): none, even
+        // every time.
+        library.settings.new_tracks.every_minutes = 0;
+        assert!(new_track_jingle(&library, &queued, at, 11, &mut rng).is_some());
+        history.push(Play::of(&library.tracks[&8], at - MIN));
+        assert!(new_track_jingle(&library, &history, at, 11, &mut rng).is_none());
+        // A type that may play twice in a row: allowed.
+        library.no_two_in_a_row.clear();
+        assert!(new_track_jingle(&library, &history, at, 11, &mut rng).is_some());
     }
 
     #[test]

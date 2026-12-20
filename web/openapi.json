@@ -27034,6 +27034,10 @@
             "$ref": "#/components/schemas/Method",
             "description": "Applied: least recently played at step 10."
           },
+          "new_track_jingle": {
+            "type": "boolean",
+            "description": "The jingle queued in front of a new track\n(`docs/rotation.md#new-tracks-jingle`), linked to it."
+          },
           "pool": {
             "type": "integer",
             "format": "int32",
@@ -31274,6 +31278,32 @@
         },
         "additionalProperties": false
       },
+      "NewTracks": {
+        "type": "object",
+        "description": "The jingle queued in front of a new track.",
+        "properties": {
+          "every_minutes": {
+            "type": "integer",
+            "format": "int32",
+            "description": "At most one of its jingles in this many minutes, 0 to\n[`NewTracks::MAX_MINUTES`] (0: in front of every new track).",
+            "default": 30,
+            "minimum": 0
+          },
+          "jingle_category_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/u64",
+                "description": "Its category; none: no jingle."
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "additionalProperties": false
+      },
       "NewUpload": {
         "type": "object",
         "required": [
@@ -34410,6 +34440,14 @@
             },
             "description": "Categories whose tracks are kept out of the station's library (hours\nwithout a clock, the fallback without a category), even when another\nof their categories is the station's: tracks set aside.",
             "default": []
+          },
+          "new_tracks": {
+            "$ref": "#/components/schemas/NewTracks",
+            "description": "The jingle in front of new tracks (`docs/rotation.md#new-tracks-jingle`).",
+            "default": {
+              "every_minutes": 30,
+              "jingle_category_id": null
+            }
           },
           "separation": {
             "$ref": "#/components/schemas/StationWindows",
