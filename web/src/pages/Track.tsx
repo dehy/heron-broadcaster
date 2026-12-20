@@ -271,6 +271,7 @@ function TrackView({ track, settings }: Readonly<{ track: TrackDetail; settings:
         title={track.title ?? trackName(track)}
         description={
           <>
+            {track.new && <span className="badge accent">{t("track.new")}</span>}{" "}
             {[track.artist, track.album].filter(Boolean).join(" · ") || t("track.noTags")} ·{" "}
             <code>{track.path}</code>
           </>
@@ -1320,6 +1321,8 @@ function ProgrammingCard({ track, canEdit }: Readonly<{ track: TrackDetail; canE
         <dd>{track.mood ?? "–"}</dd>
         <dt>{t("library.column.soundCode")}</dt>
         <dd>{track.sound_code ?? "–"}</dd>
+        <dt>{t("track.new")}</dt>
+        <dd>{track.new ? t("track.new") : t("track.notNew")}</dd>
         {mb ? (
           <>
             <dt>{t("library.sort.album")}</dt>

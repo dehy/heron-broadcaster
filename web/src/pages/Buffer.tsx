@@ -843,6 +843,7 @@ function Preparation({ file }: Readonly<{ file: StagedFile }>) {
   const programming = [
     file.mood && t("buffer.moodValue", { value: file.mood }),
     file.sound_code && t("buffer.soundCodeValue", { value: file.sound_code }),
+    file.new && t("track.new"),
   ]
     .filter(Boolean)
     .join(" · ");

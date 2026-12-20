@@ -351,17 +351,20 @@ export function ProgrammingDialog({ open, onClose, selection, files, tracks }: T
   const [mood, setMood] = useState<Change<string>>({ kind: "keep" });
   const [soundCode, setSoundCode] = useState<Change<string>>({ kind: "keep" });
   const [bpm, setBpm] = useState<Change<string>>({ kind: "keep" });
+  const [isNew, setIsNew] = useState<"keep" | "new" | "not_new">("keep");
   useEffect(() => {
     if (open) {
       setMood({ kind: "keep" });
       setSoundCode({ kind: "keep" });
       setBpm({ kind: "keep" });
+      setIsNew("keep");
     }
   }, [open]);
   const apply = useAction(
     (): Promise<Applied> => {
       const moodValue = changeValue(mood);
       const codeValue = changeValue(soundCode);
+      const newValue = isNew === "keep" ? undefined : isNew === "new";
       if (files) {
         // The tempo is measured once the track is analyzed.
         const preparation: Preparation = {};
@@ -370,6 +373,9 @@ export function ProgrammingDialog({ open, onClose, selection, files, tracks }: T
         }
         if (codeValue !== undefined) {
           preparation.sound_code = codeValue;
+        }
+        if (newValue !== undefined) {
+          preparation.new = newValue;
         }
         return prepare(files, preparation);
       }
@@ -383,6 +389,9 @@ export function ProgrammingDialog({ open, onClose, selection, files, tracks }: T
       }
       if (bpmValue !== undefined) {
         body.bpm = bpmValue === null ? null : Number(bpmValue);
+      }
+      if (newValue !== undefined) {
+        body.new = newValue;
       }
       return unwrap(api.POST("/api/v1/tracks/programming", { body }));
     },
@@ -400,7 +409,7 @@ export function ProgrammingDialog({ open, onClose, selection, files, tracks }: T
     (mood.kind === "set" && !mood.value) ||
     (soundCode.kind === "set" && !soundCode.value) ||
     (bpm.kind === "set" && !(bpmNumber >= 20 && bpmNumber <= 400));
-  const nothing = mood.kind === "keep" && soundCode.kind === "keep" && bpm.kind === "keep";
+  const nothing = mood.kind === "keep" && soundCode.kind === "keep" && bpm.kind === "keep" && isNew === "keep";
   return (
     <Modal
       title={
@@ -437,6 +446,19 @@ export function ProgrammingDialog({ open, onClose, selection, files, tracks }: T
           onChange={setSoundCode}
           renderInput={(value, set) => <ScaleSelect values={settings.data?.sound_codes} value={value} set={set} />}
         />
+        <div className="field">
+          <span>{t("track.new")}</span>
+          <Segmented
+            label={t("track.new")}
+            value={isNew}
+            onChange={setIsNew}
+            options={[
+              { value: "keep", label: t("selection.keep") },
+              { value: "new", label: t("track.new") },
+              { value: "not_new", label: t("track.notNew") },
+            ]}
+          />
+        </div>
         {!files && (
           <ChangeField
             label={t("library.column.bpm")}

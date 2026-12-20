@@ -381,6 +381,44 @@ function RotationCard() {
               </span>
             </Field>
           </fieldset>
+          <fieldset>
+            <legend>{t("settings.newTracksTitle")}</legend>
+            <p className="muted small">{t("settings.newTracksHelp")}</p>
+            <div className="form-grid">
+              <Field label={t("settings.newTracksJingle")}>
+                <select
+                  className="input"
+                  value={draft.new_tracks.jingle_category_id ?? ""}
+                  disabled={!canEdit}
+                  onChange={(e) =>
+                    set({
+                      new_tracks: {
+                        ...draft.new_tracks,
+                        jingle_category_id: e.target.value ? Number(e.target.value) : null,
+                      },
+                    })
+                  }
+                >
+                  <option value="">{t("settings.noNewTracksJingle")}</option>
+                  {categories.data?.map((category) => (
+                    <option key={category.id} value={category.id}>
+                      {category.name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field label={t("settings.newTracksEvery")} hint={t("settings.newTracksEveryHint")}>
+                <NumberInput
+                  value={draft.new_tracks.every_minutes}
+                  min={0}
+                  max={1440}
+                  step={1}
+                  disabled={!canEdit}
+                  onChange={(every_minutes) => set({ new_tracks: { ...draft.new_tracks, every_minutes } })}
+                />
+              </Field>
+            </div>
+          </fieldset>
           {others.length > 0 && (
             <fieldset>
               <legend>{t("settings.across")}</legend>

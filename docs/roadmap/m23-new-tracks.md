@@ -20,7 +20,7 @@ A station presents some tracks as **new**: a release it has just added, that it 
 
 ### Where it is set
 
-- **On a track's page:** with its programming details (*Programming* tab), and shown as a *New* badge beside its title.
+- **On a track's page:** with its programming details (*Programming* tab), and shown as a *New* badge under its title.
 - **On a selection of tracks:** *Programming details* on the track list sets or clears it on every selected track, as for the mood (`POST /tracks/programming` with `"new": true` or `false`).
 - **In the buffer zone:** *Prepare* marks files as new before they are imported; their tracks get the flag at import, as they get their categories and mood.
 
