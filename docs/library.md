@@ -81,10 +81,11 @@ Identification needs the station's own **AcoustID application key** (free keys a
 
 1. **Fingerprint:** Chromaprint of the first two minutes, like `fpcalc` (`rusty-chromaprint`). The analyzer also fingerprints every track during its analysis decode (`track_fingerprints`), so existing tracks can be identified later without reading them again.
 2. **AcoustID** returns the recordings that match, with a score, and the releases they are on.
-3. **The release is picked from the siblings:** the release matching the most files of the folder is picked first, then the next one for the files left. A pick is applied only when it is unambiguous:
+3. **The release is picked from the siblings:** the release matching the most files of the folder is picked first, then the next one for the files left. What counts is the album (release group), not the edition. A pick is applied only when it is unambiguous:
    - one release matches more files than any other; or
    - exactly one of the tied releases is titled like the files' album tag; or
-   - the tied releases are editions of one release group that put every file at the same disc and track (the tags are the same whichever is picked; the earliest is).
+   - the tied releases are on several albums, some of them studio albums (an album with no secondary type): only those are kept, the singles, compilations and live albums dropped; then
+   - the tied releases are editions of one album: the earliest is picked, as a search does.
 4. **MusicBrainz** gives the release's tags, once per release (not per file). A file AcoustID does not know is [searched on MusicBrainz](#searching-musicbrainz) by its title and artist: what is found waits for review, never applied by itself.
 5. **Cover Art Archive:** the release's front cover (500 px), saved as `cover.jpg` in the album folder unless one is there already.
 
@@ -94,7 +95,8 @@ A match is **confident** when its AcoustID score is at least `min_score` (0.9) a
 |---|---|
 | `not found on AcoustID` | Unknown recording |
 | `best AcoustID score … is below …` | A doubtful match |
-| `matches N releases, none clearly better` | A lone file on an album and a compilation, for example |
+| `matches N albums, none clearly better` | A lone file on two studio albums, or on a single and a compilation, for example |
+| `matches N editions of one album, none clearly better` | Files of one folder spread over the album's editions |
 | `the audio could not be fingerprinted` | Undecodable, or too short |
 | `found on MusicBrainz by its title and artist: pick its release` | Not known to AcoustID, [found by a search](#searching-musicbrainz) |
 | `not found on MusicBrainz by its title and artist` | Not found by a search either |

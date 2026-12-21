@@ -201,8 +201,52 @@ function fileBanner(file: StagedFile, view: View, agree: boolean, keyOff: boolea
   return {
     kind: "warn",
     title: t("buffer.review.notFoundTitle"),
-    text: file.identification?.reason ?? t("buffer.review.notFoundText"),
+    text: reasonText(file.identification?.reason) ?? t("buffer.review.notFoundText"),
   };
+}
+
+/** The reasons heron-librarian gives, in the reader's language; one it
+ * does not know as it is. */
+const REASONS: [RegExp, (m: RegExpMatchArray) => string][] = [
+  [/^found by its sound \(AcoustID (\d+)%\)/, (m) => t("buffer.reason.foundBySound", { score: m[1] ?? "" })],
+  [/^no title or artist to search/, () => t("buffer.reason.noTitle")],
+  [/^not found on MusicBrainz by its title/, () => t("buffer.reason.notFoundBySearch")],
+  [/^found on MusicBrainz by its title/, () => t("buffer.reason.foundBySearch")],
+  [/^on MusicBrainz now/, () => t("buffer.reason.onMbNow")],
+  [/^identification failed: (.*)$/s, (m) => t("buffer.reason.failed", { error: m[1] ?? "" })],
+  [/^not found on AcoustID/, () => t("buffer.reason.notOnAcoustid")],
+  [/^best AcoustID score ([\d.]+) is below ([\d.]+)/, (m) => t("buffer.reason.lowScore", { best: m[1] ?? "", min: m[2] ?? "" })],
+  [/^the audio could not be fingerprinted/, () => t("buffer.reason.noFingerprint")],
+  [/^matches (\d+) albums,/, (m) => t("buffer.reason.albums", { count: m[1] ?? "" })],
+  [/^matches (\d+) editions of one album,/, (m) => t("buffer.reason.editions", { count: m[1] ?? "" })],
+  [/^matches (\d+) releases,/, (m) => t("buffer.reason.releases", { count: m[1] ?? "" })],
+  [/^matches several tracks of the release/, () => t("buffer.reason.severalTracks")],
+];
+
+export function reasonText(reason: string | null | undefined): string | undefined {
+  if (!reason) {
+    return undefined;
+  }
+  for (const [pattern, text] of REASONS) {
+    const found = pattern.exec(reason);
+    if (found) {
+      return text(found);
+    }
+  }
+  return reason;
+}
+
+/** The search's row keys: 1 to 9 use the row of that number, A the only row. */
+export function rowKeys(rows: Candidate[], use: (candidate: Candidate) => void): Record<string, () => void> {
+  const keys: Record<string, () => void> = {};
+  rows.slice(0, 9).forEach((candidate, index) => {
+    keys[String(index + 1)] = () => use(candidate);
+  });
+  const [only] = rows;
+  if (rows.length === 1 && only) {
+    keys.a = () => use(only);
+  }
+  return keys;
 }
 
 /** Whether a key pressed is for the review: not typed in a field, without a modifier. */
@@ -486,9 +530,10 @@ export function SearchPanel({
       {albums.rows.length > 0 && (
         <>
           <ul className="review-list">
-            {albums.rows.map((candidate) => (
+            {albums.rows.map((candidate, index) => (
               <SearchResult
                 key={`${candidate.recording_id}-${candidate.release_id}-${candidate.disc}-${candidate.track}`}
+                number={index < 9 ? index + 1 : undefined}
                 candidate={candidate}
                 length={length}
                 busy={busy}
@@ -507,11 +552,18 @@ export function SearchPanel({
 
 /** A song found, dimmed when its length is far from the file's. */
 function SearchResult({
+  number,
   candidate,
   length,
   busy,
   onUse,
-}: Readonly<{ candidate: Candidate; length: number; busy: boolean; onUse: (candidate: Candidate) => void }>) {
+}: Readonly<{
+  number: number | undefined;
+  candidate: Candidate;
+  length: number;
+  busy: boolean;
+  onUse: (candidate: Candidate) => void;
+}>) {
   const off = Boolean(candidate.length_ms && length && Math.abs(candidate.length_ms - length) > 10_000);
   return (
     <li style={off ? { opacity: 0.5 } : undefined}>
@@ -520,8 +572,15 @@ function SearchResult({
         {candidate.length_ms ? t("buffer.review.lengths", { length: clock(candidate.length_ms), file: clock(length) }) : ""} ·{" "}
         {t("buffer.percent", { score: Math.round(candidate.score * 100) })}
       </span>
-      <button type="button" className="btn small" disabled={busy} onClick={() => onUse(candidate)}>
+      <button
+        type="button"
+        className="btn small"
+        disabled={busy}
+        aria-keyshortcuts={number === undefined ? undefined : String(number)}
+        onClick={() => onUse(candidate)}
+      >
         {t("buffer.use")}
+        {number !== undefined && <kbd aria-hidden="true">{number}</kbd>}
       </button>
     </li>
   );
@@ -1046,6 +1105,7 @@ export function ReviewDialog({
     search: undefined,
     manual: acceptManual,
   };
+  const albums = albumRows(file?.candidates ?? [], kinds);
   useShortcuts(
     busy
       ? undefined
@@ -1057,6 +1117,7 @@ export function ReviewDialog({
           s: () => setView("search"),
           m: toManual,
           a: acceptBy[view],
+          ...(view === "search" ? rowKeys(albums.rows, pickRelease) : {}),
         },
   );
 
@@ -1127,7 +1188,7 @@ export function ReviewDialog({
                   onKinds={setKinds}
                   searched={searched}
                   busy={busy}
-                  albums={albumRows(file.candidates, kinds)}
+                  albums={albums}
                   length={file.duration_ms ?? 0}
                   onSearch={runSearch}
                   onUse={pickRelease}

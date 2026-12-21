@@ -218,6 +218,29 @@ describe("LibraryReviewDialog", () => {
     expect(button(t("buffer.review.acceptMatch"))).toBeTruthy();
   });
 
+  it("uses a row by its number, not A among several, and says why in the reader's language", async () => {
+    const found = [candidate("studio", "studio"), candidate("live", "live")].map((c) => ({ ...c, editions: 1 }));
+    const reason = "matches 7 releases, none clearly better";
+    show(track({ identification: { status: "needs_review", reason }, identification_candidates: found } as never));
+    expect(await screen.findByText(t("buffer.reason.releases", { count: "7" }))).toBeTruthy();
+    press("a");
+    press("2");
+    await waitFor(() =>
+      expect(bodies("POST /api/v1/tracks/{id}/review/preview")).toEqual([{ release_id: "live", recording_id: "rec" }]),
+    );
+  });
+
+  it("uses the only row with A", async () => {
+    const reason = "matches 7 releases, none clearly better";
+    const found = [{ ...candidate("studio", "studio"), editions: 1 }];
+    show(track({ identification: { status: "needs_review", reason }, identification_candidates: found } as never));
+    await screen.findByText(t("buffer.reason.releases", { count: "7" }));
+    press("a");
+    await waitFor(() =>
+      expect(bodies("POST /api/v1/tracks/{id}/review/preview")).toEqual([{ release_id: "studio", recording_id: "rec" }]),
+    );
+  });
+
   it("writes tags given by hand into the file, then keeps the track", async () => {
     const onClose = show(track({ title: "Track 3", artist: null, identification: null, identification_candidates: [] } as never));
     await screen.findByText(t("buffer.review.notFoundTitle"));

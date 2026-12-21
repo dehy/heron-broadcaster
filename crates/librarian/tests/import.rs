@@ -256,7 +256,7 @@ async fn a_hundred_dropped_files() {
         reasons,
         [
             ("best AcoustID score 0.50 is below 0.90".to_owned(), 4),
-            ("matches 2 releases, none clearly better".to_owned(), 6),
+            ("matches 2 albums, none clearly better".to_owned(), 6),
             ("not found on AcoustID".to_owned(), 10),
         ]
     );
