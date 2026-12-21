@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! Files prepared in the buffer zone (categories, labels, mood, sound
-//! code) become tracks that have them from the moment they exist.
+//! code, new) become tracks that have them from the moment they exist.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -90,6 +90,11 @@ async fn prepared_files_become_prepared_tracks() {
         .execute(pool)
         .await
         .unwrap();
+    sqlx::query("UPDATE staged_files SET is_new = TRUE WHERE id = ?")
+        .bind(a)
+        .execute(pool)
+        .await
+        .unwrap();
     sqlx::query("DELETE FROM staged_file_categories WHERE staged_file_id = ? AND category_id = ?")
         .bind(b)
         .bind(new)
@@ -113,10 +118,22 @@ async fn prepared_files_become_prepared_tracks() {
             .await
             .unwrap()
     };
-    for (file, categories, mood, sound_code) in [
-        (a, vec![("Gold", 1.0), ("New", 1.0)], Some("calm"), None),
-        (b, vec![("Gold", 1.0)], Some("calm"), None),
-        (c, vec![("Gold", 2.5), ("New", 1.0)], None, Some("hard")),
+    for (file, categories, mood, sound_code, new) in [
+        (
+            a,
+            vec![("Gold", 1.0), ("New", 1.0)],
+            Some("calm"),
+            None,
+            true,
+        ),
+        (b, vec![("Gold", 1.0)], Some("calm"), None, false),
+        (
+            c,
+            vec![("Gold", 2.5), ("New", 1.0)],
+            None,
+            Some("hard"),
+            false,
+        ),
     ] {
         let track_id = track(file).await;
         let given: Vec<(String, f64)> = sqlx::query_as(
@@ -139,15 +156,16 @@ async fn prepared_files_become_prepared_tracks() {
                 .await
                 .unwrap();
         assert_eq!(labels, [summer]);
-        let programming: (Option<String>, Option<String>) =
-            sqlx::query_as("SELECT mood, sound_code FROM track_programming WHERE track_id = ?")
-                .bind(track_id)
-                .fetch_one(pool)
-                .await
-                .unwrap();
+        let programming: (Option<String>, Option<String>, bool) = sqlx::query_as(
+            "SELECT mood, sound_code, is_new FROM track_programming WHERE track_id = ?",
+        )
+        .bind(track_id)
+        .fetch_one(pool)
+        .await
+        .unwrap();
         assert_eq!(
             programming,
-            (mood.map(str::to_owned), sound_code.map(str::to_owned))
+            (mood.map(str::to_owned), sound_code.map(str::to_owned), new)
         );
     }
 

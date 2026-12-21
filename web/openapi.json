@@ -10251,7 +10251,7 @@
         "tags": [
           "buffer"
         ],
-        "summary": "Prepares files of the buffer zone for when they are imported: the\ncategories, labels, mood and sound code their tracks get. Files being\nimported, or no longer in the buffer, are refused. Operators and admins.",
+        "summary": "Prepares files of the buffer zone for when they are imported: the\ncategories, labels, mood, sound code and new flag their tracks get. Files being\nimported, or no longer in the buffer, are refused. Operators and admins.",
         "operationId": "prepare_files",
         "requestBody": {
           "content": {
@@ -19563,6 +19563,15 @@
             }
           },
           {
+            "name": "new",
+            "in": "query",
+            "description": "`true`: the new tracks (docs/api.md#new-tracks); `false`: the others.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "genre",
             "in": "query",
             "required": false,
@@ -19965,7 +19974,7 @@
         "tags": [
           "library"
         ],
-        "summary": "Sets the mood, sound code, tempo, play ratio or own daypart separation\nof every selected track. Operators and admins.",
+        "summary": "Sets the mood, sound code, new flag, tempo, play ratio or own daypart\nseparation of every selected track. Operators and admins.",
         "operationId": "apply_programming",
         "requestBody": {
           "content": {
@@ -27025,6 +27034,10 @@
             "$ref": "#/components/schemas/Method",
             "description": "Applied: least recently played at step 10."
           },
+          "new_track_jingle": {
+            "type": "boolean",
+            "description": "The jingle queued in front of a new track\n(`docs/rotation.md#new-tracks-jingle`), linked to it."
+          },
           "pool": {
             "type": "integer",
             "format": "int32",
@@ -31265,6 +31278,32 @@
         },
         "additionalProperties": false
       },
+      "NewTracks": {
+        "type": "object",
+        "description": "The jingle queued in front of a new track.",
+        "properties": {
+          "every_minutes": {
+            "type": "integer",
+            "format": "int32",
+            "description": "At most one of its jingles in this many minutes, 0 to\n[`NewTracks::MAX_MINUTES`] (0: in front of every new track).",
+            "default": 30,
+            "minimum": 0
+          },
+          "jingle_category_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/u64",
+                "description": "Its category; none: no jingle."
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "additionalProperties": false
+      },
       "NewUpload": {
         "type": "object",
         "required": [
@@ -32836,6 +32875,13 @@
             ],
             "description": "A value of the mood scale, or `null` to clear it. Missing: kept."
           },
+          "new": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether their tracks are new tracks (docs/api.md#new-tracks)."
+          },
           "remove_categories": {
             "type": "array",
             "items": {
@@ -32936,6 +32982,13 @@
             ],
             "description": "A value of the mood scale, or `null` to clear it. Missing: kept."
           },
+          "new": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Marks them as new tracks, or not (docs/api.md#new-tracks)."
+          },
           "play_ratio": {
             "type": [
               "integer",
@@ -33019,6 +33072,7 @@
         "type": "object",
         "description": "One play.",
         "required": [
+          "new",
           "started_at_unix_ms"
         ],
         "properties": {
@@ -33060,6 +33114,10 @@
               }
             ]
           },
+          "new": {
+            "type": "boolean",
+            "description": "Marked as new by the station, now."
+          },
           "started_at_unix_ms": {
             "type": "integer",
             "format": "int64"
@@ -33097,6 +33155,7 @@
         "type": "object",
         "description": "What plays on air.",
         "required": [
+          "new",
           "started_at_unix_ms",
           "duration_ms",
           "position_ms"
@@ -33159,6 +33218,10 @@
                 "type": "null"
               }
             ]
+          },
+          "new": {
+            "type": "boolean",
+            "description": "Marked as new by the station (docs/api.md#new-tracks)."
           },
           "position_ms": {
             "type": "integer",
@@ -34377,6 +34440,14 @@
             },
             "description": "Categories whose tracks are kept out of the station's library (hours\nwithout a clock, the fallback without a category), even when another\nof their categories is the station's: tracks set aside.",
             "default": []
+          },
+          "new_tracks": {
+            "$ref": "#/components/schemas/NewTracks",
+            "description": "The jingle in front of new tracks (`docs/rotation.md#new-tracks-jingle`).",
+            "default": {
+              "every_minutes": 30,
+              "jingle_category_id": null
+            }
           },
           "separation": {
             "$ref": "#/components/schemas/StationWindows",
@@ -35983,6 +36054,7 @@
           "tag_edits",
           "categories",
           "labels",
+          "new",
           "created_at_unix_ms"
         ],
         "properties": {
@@ -36088,6 +36160,10 @@
           "name": {
             "type": "string",
             "description": "Its path in the upload, or in the incoming folder."
+          },
+          "new": {
+            "type": "boolean",
+            "description": "Its track is a new track (docs/api.md#new-tracks)."
           },
           "own_tags": {
             "oneOf": [
@@ -39835,6 +39911,13 @@
             ],
             "description": "Tracks never played."
           },
+          "new": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "`true`: the new tracks (docs/api.md#new-tracks); `false`: the others."
+          },
           "no_category": {
             "type": [
               "boolean",
@@ -40044,6 +40127,7 @@
           "silent",
           "added_at_unix_ms",
           "play_count",
+          "new",
           "play_ratio",
           "likes",
           "dislikes",
@@ -40240,6 +40324,10 @@
               "string",
               "null"
             ]
+          },
+          "new": {
+            "type": "boolean",
+            "description": "Marked as new by hand, until cleared (docs/api.md#new-tracks)."
           },
           "path": {
             "type": "string",
@@ -40603,6 +40691,7 @@
         "description": "A track waiting in the queue.",
         "required": [
           "position",
+          "new",
           "duration_ms",
           "planned_start_unix_ms"
         ],
@@ -40642,6 +40731,10 @@
                 "type": "null"
               }
             ]
+          },
+          "new": {
+            "type": "boolean",
+            "description": "Marked as new by the station, filled by [`fill_details`]."
           },
           "planned_start_unix_ms": {
             "type": "integer",

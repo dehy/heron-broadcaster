@@ -202,6 +202,7 @@ export function filtersOf(search: URLSearchParams, q: string, station: number | 
     era: text("era"),
     mood: text("mood"),
     sound_code: text("sound_code"),
+    new: search.get("new") ? search.get("new") === "true" : undefined,
     genre: text("genre"),
     ...ratioFilter(search.get("ratio")),
     ...likedFilter(search.get("liked"), search.get("likes_days")),
@@ -232,6 +233,7 @@ const MORE_FILTERS = [
   "era",
   "mood",
   "sound_code",
+  "new",
   "genre",
 ];
 
@@ -959,6 +961,14 @@ function MoreFilters({
         {choice("era", t("library.column.era"), eras)}
         {choice("mood", t("library.column.mood"), programming?.moods ?? [])}
         {choice("sound_code", t("library.column.soundCode"), programming?.sound_codes ?? [])}
+        <label className="field">
+          <span>{t("track.new")}</span>
+          <select className="input" value={value("new")} onChange={(event) => set("new", event.target.value)}>
+            <option value="">{t("library.any")}</option>
+            <option value="true">{t("track.new")}</option>
+            <option value="false">{t("track.notNew")}</option>
+          </select>
+        </label>
         <label className="check">
           <input
             type="checkbox"
@@ -1131,6 +1141,7 @@ function Row({
             {track.title ?? file}
           </Link>
           <TrackState track={track} />
+          {track.new && <span className="badge accent">{t("track.new")}</span>}
         </div>
         {previewing && (
           <span className="preview-progress" aria-hidden="true" style={{ width: `${preview.progress * 100}%` }} />

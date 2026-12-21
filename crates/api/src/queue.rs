@@ -303,6 +303,38 @@ struct Need {
     now: i64,
 }
 
+/// `group`, with the jingle of a new track in front of it, linked to it
+/// (`docs/rotation.md#new-tracks-jingle`): only for a single pick rotation
+/// made freely, not a linked pair, a show's pick, an exact slot, a fill or
+/// a look-ahead pick.
+fn with_new_track_jingle(
+    library: &heron_rotation::Library,
+    history: &heron_rotation::History,
+    mut group: Vec<heron_rotation::Pick>,
+    rng: &mut Rng,
+) -> Vec<heron_rotation::Pick> {
+    let [pick] = group.as_slice() else {
+        return group;
+    };
+    let explanation = &pick.explanation;
+    if explanation.exact.is_some()
+        || explanation.fill.is_some()
+        || explanation.lookahead.is_some()
+        || explanation.show_at_unix_ms.is_some()
+        || pick.medley_cut.is_some()
+        || pick.start_at_ms.is_some()
+    {
+        return group;
+    }
+    let start = explanation.at_unix_ms;
+    if let Some(jingle) = heron_rotation::new_track_jingle(library, history, start, pick.track, rng)
+    {
+        group[0].explanation.at_unix_ms = start + i64::from(jingle.next_ms(library));
+        group.insert(0, jingle);
+    }
+    group
+}
+
 /// The queue entries of rotation's picks: an exact slot's track with its
 /// start time, a shortened medley as two spans of its file, the first
 /// linked to the second. Returns the tracks, the indices of those linked to
@@ -459,6 +491,52 @@ impl QueueManager {
             .collect()
     }
 
+    /// Tracks queued by hand at `position` (the end when missing), each
+    /// new one with the station's new tracks' jingle linked in front when
+    /// one is due (`docs/rotation.md#new-tracks-jingle`): the tracks to
+    /// queue, and the indices of those linked to the one after them.
+    pub async fn by_hand(
+        &self,
+        ids: &[u64],
+        position: Option<u32>,
+    ) -> ApiResult<(Vec<u64>, Vec<u32>)> {
+        let rotation_settings: heron_rotation::RotationSettings = settings::load_for(
+            &self.pool,
+            self.station_id,
+            heron_rotation::RotationSettings::SETTINGS_NAME,
+        )
+        .await?;
+        if rotation_settings.new_tracks.jingle_category_id.is_none() {
+            return Ok((ids.to_vec(), Vec::new()));
+        }
+        let library = rotation::load_library(&self.pool, self.station_id).await?;
+        let now = rotation::now_ms();
+        let history = rotation::load_history(&self.pool, self.station_id, &library, now).await?;
+        let state = self.engine.fetch_state().await?;
+        let (planned, end) = rotation::planned_starts(&state, now, None);
+        let before = position.map_or(planned.len(), |p| (p as usize).min(planned.len()));
+        let mut at = planned.get(before).map_or(end, |(_, at)| *at);
+        let mut history =
+            rotation::with_queue(&self.pool, &library, history, &planned[..before]).await?;
+        let mut rng = Rng::new(rotation::seed());
+        let mut queued = Vec::with_capacity(ids.len());
+        let mut linked = Vec::new();
+        for &id in ids {
+            let jingle = heron_rotation::new_track_jingle(&library, &history, at, id, &mut rng);
+            if jingle.is_some() {
+                linked.push(u32::try_from(queued.len()).unwrap_or(u32::MAX));
+            }
+            for track in jingle.map(|pick| pick.track).into_iter().chain([id]) {
+                queued.push(track);
+                if let Some(track) = library.tracks.get(&track) {
+                    history.push(Play::of(track, at));
+                    at += i64::from(track.next_ms());
+                }
+            }
+        }
+        Ok((queued, linked))
+    }
+
     /// How a library track plays: analysis and overrides combined, its
     /// own overrides or, for previews, `overrides` not saved yet.
     pub async fn playout(
@@ -597,7 +675,11 @@ impl QueueManager {
                 Some(calculation) => self.calculated(&mut kept, calculation, &mut pick).await,
                 None => None,
             };
-            let group = pick.into_picks();
+            let mut group = pick.into_picks();
+            // Not in what rotation plans to meet an exact time: it would be late.
+            if outcome.calculation.is_none() {
+                group = with_new_track_jingle(&library, &history, group, &mut rng);
+            }
             if group
                 .iter()
                 .any(|pick| !library.tracks.contains_key(&pick.track))

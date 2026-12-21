@@ -779,6 +779,7 @@ async fn put_rotation_settings(
         .fallback_category_id
         .iter()
         .chain(&settings.kept_out_category_ids)
+        .chain(&settings.new_tracks.jingle_category_id)
     {
         crate::categories::check_offered(&state.pool, station.id(), *id).await?;
     }

@@ -106,6 +106,16 @@ A category type can be set to **never play twice in a row** (*Categories › Cat
 
 Types are compared one by one: a jingle right after an ad is allowed.
 
+### New tracks' jingle
+
+A station can announce its [new tracks](api.md#new-tracks) with a jingle (*This is new on the station*): in the `rotation` settings, `new_tracks.jingle_category_id` (a category, none by default: off) and `new_tracks.every_minutes` (0 to 1440, 30 by default). When a new track is queued, by rotation or by hand, a jingle of that category is queued right before it, **linked** to it as the jingle of a [linked slot](#linked-slots) is: it moves and goes with its track.
+
+- **At most once every N minutes:** no jingle when one of the category's jingles played or is queued less than `every_minutes` before the track's planned start (0: every new track gets one).
+- **Never two in a row:** no jingle when the track just before is of the jingle category's type and that type [never plays twice in a row](#never-two-in-a-row): a clock's jingle slot, or the featured artist's jingle, already stands in front of it.
+- **The jingle:** the category's least recently played, restrictions applied, separation rules not; none when the category has nothing to play, or its module is off. Outside the clock: its position is the track's.
+- **Not before an exact time:** a pick rotation plans to meet an [exact time](#exact-times) (a fill, a look-ahead) and the exact slot itself get no jingle: it would make them late. Neither do a linked slot's pair, a show's pick (it has its own jingle) and a match's tracks.
+- The rotation log marks the jingle (`new_track_jingle` in its explanation).
+
 ### Queue depth
 
 Keep N tracks queued ahead: `queue.min_queued` ([API – Queue manager](api.md#queue-manager)). The default stays 3 rather than the 20 first proposed: tracks are picked for their planned start, and a deep queue plans further ahead, so dayparting and the clock's slots drift with every skip or manual insert.

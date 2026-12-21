@@ -191,6 +191,8 @@ pub struct StagedFile {
     pub labels: Vec<LabelRef>,
     pub mood: Option<String>,
     pub sound_code: Option<String>,
+    /// Its track is a new track (docs/api.md#new-tracks).
+    pub new: bool,
     /// The track it became.
     pub track_id: Option<u64>,
     pub error: Option<String>,
@@ -223,7 +225,7 @@ const FILE_COLUMNS: &str = "f.id, f.group_id, f.staged_path, f.original_name, f.
     CAST(f.status AS CHAR) AS status, CAST(f.flags AS CHAR) AS flags,
     CAST(f.tags AS CHAR) AS tags, CAST(f.applied_tags AS CHAR) AS applied_tags,
     f.duration_ms, f.planned_path, CAST(f.identification AS CHAR) AS identification,
-    CAST(f.choice AS CHAR) AS choice, CAST(f.tag_edits AS CHAR) AS tag_edits, f.mood, f.sound_code, f.duplicate_of_track_id, f.duplicate_of_staged_id,
+    CAST(f.choice AS CHAR) AS choice, CAST(f.tag_edits AS CHAR) AS tag_edits, f.mood, f.sound_code, f.is_new, f.duplicate_of_track_id, f.duplicate_of_staged_id,
     f.replaces_track_id, CAST(f.replacement AS CHAR) AS replacement, f.track_id, f.error, u.username,
     CAST(UNIX_TIMESTAMP(f.created_at) * 1000 AS SIGNED) AS created_ms
     FROM staged_files f LEFT JOIN users u ON u.id = f.uploaded_by";
@@ -291,6 +293,7 @@ fn staged_file(row: &sqlx::mysql::MySqlRow, staging: &std::path::Path) -> ApiRes
         labels: Vec::new(),
         mood: row.try_get("mood")?,
         sound_code: row.try_get("sound_code")?,
+        new: row.try_get("is_new")?,
         duplicate_of_track_id: row.try_get("duplicate_of_track_id")?,
         duplicate_of_file_id: row.try_get("duplicate_of_staged_id")?,
         replaces_track_id: row.try_get("replaces_track_id")?,
@@ -956,6 +959,8 @@ pub struct Preparation {
     #[serde(default, deserialize_with = "some_or_null")]
     #[schema(value_type = Option<String>)]
     pub sound_code: Option<Option<String>>,
+    /// Whether their tracks are new tracks (docs/api.md#new-tracks).
+    pub new: Option<bool>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -965,7 +970,7 @@ pub struct Prepared {
 }
 
 /// Prepares files of the buffer zone for when they are imported: the
-/// categories, labels, mood and sound code their tracks get. Files being
+/// categories, labels, mood, sound code and new flag their tracks get. Files being
 /// imported, or no longer in the buffer, are refused. Operators and admins.
 #[utoipa::path(post, path = "/staging/files/preparation", tag = "buffer",
     request_body = Preparation,
@@ -985,6 +990,7 @@ async fn prepare_files(
         && change.remove_labels.is_empty()
         && change.mood.is_none()
         && change.sound_code.is_none()
+        && change.new.is_none()
     {
         return Err(ApiError::Invalid("nothing to prepare".to_owned()));
     }
@@ -1077,6 +1083,16 @@ async fn prepare_files(
         };
         let mut query = sqlx::QueryBuilder::new(format!("UPDATE staged_files SET {column} = "));
         query.push_bind(value.clone()).push(" WHERE id IN (");
+        let mut separated = query.separated(", ");
+        for id in &ids {
+            separated.push_bind(*id);
+        }
+        query.push(")");
+        query.build().execute(&mut *tx).await?;
+    }
+    if let Some(new) = change.new {
+        let mut query = sqlx::QueryBuilder::new("UPDATE staged_files SET is_new = ");
+        query.push_bind(new).push(" WHERE id IN (");
         let mut separated = query.separated(", ");
         for id in &ids {
             separated.push_bind(*id);
@@ -1205,10 +1221,12 @@ async fn forget_preparation(pool: &sqlx::MySqlPool, id: u64) -> ApiResult<()> {
         .bind(id)
         .execute(pool)
         .await?;
-    sqlx::query("UPDATE staged_files SET mood = NULL, sound_code = NULL WHERE id = ?")
-        .bind(id)
-        .execute(pool)
-        .await?;
+    sqlx::query(
+        "UPDATE staged_files SET mood = NULL, sound_code = NULL, is_new = FALSE WHERE id = ?",
+    )
+    .bind(id)
+    .execute(pool)
+    .await?;
     Ok(())
 }
 

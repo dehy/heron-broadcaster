@@ -603,6 +603,7 @@ const TABLES: &[Table] = &[
             Plain("bpm"),
             Plain("mood"),
             Plain("sound_code"),
+            Plain("is_new"),
             Plain("play_ratio"),
             Plain("dayparts"),
             Plain("daypart_days"),

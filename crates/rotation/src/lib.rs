@@ -45,7 +45,7 @@ pub use rules::{AcrossWindows, SeparationOverrides, StationWindows, Windows};
 pub use schedule::{Period, Schedule, ScheduleId};
 pub use select::{
     Blocked, Explanation, Outcome, Pick, SeparationRule, SkipReason, SkippedSlot, exact_ahead,
-    from_category, next, next_outcome, next_planned, next_planned_with,
+    from_category, new_track_jingle, next, next_outcome, next_planned, next_planned_with,
 };
 pub use sim::{SimulatedPick, Simulation, Violation, audit, simulate};
 
@@ -138,6 +138,33 @@ pub struct RotationSettings {
     /// The draw depth of the categories and slots that set none of their
     /// own, and of hours without a clock.
     pub draw: DrawDepth,
+    /// The jingle in front of new tracks (`docs/rotation.md#new-tracks-jingle`).
+    pub new_tracks: NewTracks,
+}
+
+/// The jingle queued in front of a new track.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(default, deny_unknown_fields)]
+pub struct NewTracks {
+    /// Its category; none: no jingle.
+    pub jingle_category_id: Option<CategoryId>,
+    /// At most one of its jingles in this many minutes, 0 to
+    /// [`NewTracks::MAX_MINUTES`] (0: in front of every new track).
+    pub every_minutes: u32,
+}
+
+impl NewTracks {
+    pub const MAX_MINUTES: u32 = 1_440;
+}
+
+impl Default for NewTracks {
+    fn default() -> Self {
+        Self {
+            jingle_category_id: None,
+            every_minutes: 30,
+        }
+    }
 }
 
 impl Default for RotationSettings {
@@ -151,6 +178,7 @@ impl Default for RotationSettings {
             weights: WeightSettings::default(),
             across: AcrossStations::default(),
             draw: DrawDepth::default(),
+            new_tracks: NewTracks::default(),
         }
     }
 }
@@ -196,6 +224,12 @@ impl RotationSettings {
         }
         if !(1.0..=2.0).contains(&weights.request_factor) {
             return Err("weights.request_factor is between 1 and 2".to_owned());
+        }
+        if self.new_tracks.every_minutes > NewTracks::MAX_MINUTES {
+            return Err(format!(
+                "new_tracks.every_minutes is 0 to {}",
+                NewTracks::MAX_MINUTES
+            ));
         }
         Ok(())
     }
@@ -365,6 +399,9 @@ pub struct Library {
     /// The shows' exact times, in order: set by the caller after
     /// [`Library::new`].
     pub show_times: Vec<ShowTime>,
+    /// The tracks marked as new (`docs/api.md#new-tracks`): set by the
+    /// caller after [`Library::new`].
+    pub new_tracks: HashSet<TrackId>,
 }
 
 /// Library pieces, before [`Library::new`] ties them together.
@@ -461,6 +498,7 @@ impl Library {
             medley_category: parts.medley_category,
             medleys: parts.medleys.into_iter().collect(),
             show_times: Vec::new(),
+            new_tracks: HashSet::new(),
         }
     }
 

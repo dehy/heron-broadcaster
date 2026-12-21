@@ -35,6 +35,7 @@ Progress is tracked here: the status column below and the acceptance checklists 
 | M20 | [Live monitor](m20-live-monitor.md) | M10, M13 | Done ([#69](https://github.com/dehy/heron-broadcaster/pull/69)) |
 | M21 | [Review and MusicBrainz identifiers](m21-musicbrainz-ids.md) | M1b, M5b, M7 | In progress |
 | M22 | [Replacing a track's file](m22-replace-file.md) | M1b, M5e, M21 | In progress |
+| M23 | [New tracks](m23-new-tracks.md) | M5b, M5e, M7 | In progress |
 
 ## Dependency graph
 
@@ -46,7 +47,7 @@ M0 ─► M1 ─┬─► M1b ─► M21 (also after M5b, M7) ─► M22 (also a
                   │       │       ├─► M5c ─► M5e
                   │       │       └─► M5d
                   │       ├─► M6
-                  │       ├─► M7
+                  │       ├─► M7 ─► M23 (also after M5b, M5e)
                   │       ├─► M7b
                   │       ├─► M12 ─► M15
                   │       └─► M13 (also after M6, M7, M7b, M8) ─► M14

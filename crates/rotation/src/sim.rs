@@ -785,6 +785,7 @@ mod tests {
                 fill: None,
                 lookahead: None,
                 show_at_unix_ms: None,
+                new_track_jingle: false,
             },
         }
     }
