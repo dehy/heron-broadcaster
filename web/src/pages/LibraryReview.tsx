@@ -37,7 +37,9 @@ import {
   draftInvalid,
   fromName,
   playOrPause,
+  reasonText,
   releaseLine,
+  rowKeys,
   tagText,
   useShortcuts,
 } from "./BufferReview";
@@ -122,7 +124,7 @@ function trackBanner(track: Detail, view: View): BannerText {
   if (view === "match") {
     return status === "identified"
       ? { kind: "good", title: t("buffer.review.identifiedTitle"), text: t("buffer.review.identifiedText") }
-      : { kind: "warn", title: t("buffer.review.foundTitle"), text: track.identification?.reason ?? "" };
+      : { kind: "warn", title: t("buffer.review.foundTitle"), text: reasonText(track.identification?.reason) ?? "" };
   }
   if (status === "kept") {
     return { kind: "plain", title: t("buffer.review.keptTitle"), text: t("buffer.review.keptText") };
@@ -131,7 +133,7 @@ function trackBanner(track: Detail, view: View): BannerText {
   return {
     kind: found ? "plain" : "warn",
     title: found ? t("buffer.review.searchTitle") : t("buffer.review.notFoundTitle"),
-    text: track.identification?.reason ?? t("buffer.review.notIdentified"),
+    text: reasonText(track.identification?.reason) ?? t("buffer.review.notIdentified"),
   };
 }
 
@@ -535,6 +537,8 @@ export function LibraryReviewDialog({
     search: undefined,
     manual: () => void acceptManual(),
   };
+  const candidates = track?.identification_candidates ?? [];
+  const albums = albumRows(candidates, kinds);
   useShortcuts(
     busy
       ? undefined
@@ -546,10 +550,9 @@ export function LibraryReviewDialog({
           s: () => setView("search"),
           m: toManual,
           a: acceptBy[view],
+          ...(view === "search" ? rowKeys(albums.rows, usePicked) : {}),
         },
   );
-
-  const candidates = track?.identification_candidates ?? [];
   const footer = (
     <ReviewFooter
       words={TRACK_WORDS}
@@ -596,7 +599,7 @@ export function LibraryReviewDialog({
             onKinds={setKinds}
             searched={searched}
             busy={busy}
-            albums={albumRows(candidates, kinds)}
+            albums={albums}
             length={track.duration_ms ?? 0}
             onSearch={runSearch}
             onUse={usePicked}

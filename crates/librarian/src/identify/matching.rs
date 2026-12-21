@@ -6,19 +6,21 @@
 //! singles, reissues). Files dropped together are siblings: the files of one
 //! album should agree on the release. So the release matching the most
 //! files of a group is picked first, then the next one for the files left,
-//! and so on. A pick is applied only when it is unambiguous:
+//! and so on. What counts is the album (release group), not the edition. A
+//! pick is applied only when it is unambiguous:
 //!
 //! - one release covers more files than any other; or
 //! - among the tied releases, exactly one is titled like the files' album
 //!   tag; or
-//! - the tied releases are editions of the same release group that put every
-//!   file at the same disc and track number (the tags written are then the
-//!   same, whichever is picked: the earliest one is).
+//! - the tied releases are on several albums, some of them studio albums:
+//!   only those are kept (the singles, compilations and live albums go); then
+//! - the tied releases are editions of one album: the earliest is picked.
 //!
 //! Anything else needs review.
 
 use std::collections::{HashMap, HashSet};
 
+use heron_core::library::AlbumKind;
 use serde::Serialize;
 
 /// One place a matched recording appears on a release.
@@ -45,7 +47,7 @@ pub struct Candidate {
     pub length_ms: Option<u32>,
     /// The kind of album its release group is.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub album_kind: Option<heron_core::library::AlbumKind>,
+    pub album_kind: Option<AlbumKind>,
     /// The album's earliest release date among the editions found.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub album_date: Option<String>,
@@ -114,37 +116,33 @@ pub fn choose(files: &[FileMatches]) -> Vec<Choice> {
             .collect();
         top.sort_unstable();
 
-        if top.len() > 1 {
-            let narrowed = by_album_tag(files, &coverage, &top);
-            if !narrowed.is_empty() {
-                top = narrowed;
-            }
-        }
-        let chosen = if top.len() == 1 {
-            Some(top[0])
-        } else {
-            equivalent_editions(files, &coverage, &top)
-        };
-
-        match chosen {
-            Some(release) => {
+        match settle(files, &coverage, top) {
+            Ok(release) => {
                 for &index in &coverage[release] {
                     choices[index] = Some(place(&files[index], release));
                     remaining.remove(&index);
                 }
             }
-            None => {
+            Err(top) => {
                 let mut covered: Vec<usize> = top
                     .iter()
                     .flat_map(|release| coverage[release].iter().copied())
                     .collect();
                 covered.sort_unstable();
                 covered.dedup();
-                for index in covered {
-                    choices[index] = Some(Choice::Review(format!(
-                        "matches {} releases, none clearly better",
+                let albums: HashSet<&str> = top
+                    .iter()
+                    .map(|release| album_of(files, release).unwrap_or(release))
+                    .collect();
+                let reason = match albums.len() {
+                    1 => format!(
+                        "matches {} editions of one album, none clearly better",
                         top.len()
-                    )));
+                    ),
+                    albums => format!("matches {albums} albums, none clearly better"),
+                };
+                for index in covered {
+                    choices[index] = Some(Choice::Review(reason.clone()));
                     remaining.remove(&index);
                 }
             }
@@ -154,6 +152,30 @@ pub fn choose(files: &[FileMatches]) -> Vec<Choice> {
         .into_iter()
         .map(|choice| choice.unwrap_or_else(|| Choice::Review("not matched".into())))
         .collect()
+}
+
+/// The release the tied `top` come down to, or the ties left for review.
+fn settle<'a>(
+    files: &[FileMatches],
+    coverage: &HashMap<&str, Vec<usize>>,
+    mut top: Vec<&'a str>,
+) -> Result<&'a str, Vec<&'a str>> {
+    if top.len() > 1 {
+        let narrowed = by_album_tag(files, coverage, &top);
+        if !narrowed.is_empty() {
+            top = narrowed;
+        }
+    }
+    if top.len() > 1 {
+        let narrowed = studio_albums(files, &top);
+        if !narrowed.is_empty() {
+            top = narrowed;
+        }
+    }
+    if top.len() == 1 {
+        return Ok(top[0]);
+    }
+    equivalent_editions(files, coverage, &top).ok_or(top)
 }
 
 /// The file's place on the chosen release.
@@ -223,25 +245,55 @@ fn by_album_tag<'a>(
         .collect()
 }
 
-/// The earliest of the tied releases when they are editions of one release
-/// group placing every file at the same disc and track.
+/// A release's candidate, the first found.
+fn release_of<'f>(files: &'f [FileMatches], release: &str) -> Option<&'f Candidate> {
+    files
+        .iter()
+        .flat_map(|file| &file.candidates)
+        .find(|candidate| candidate.release_id == release)
+}
+
+/// The album (release group) a release is an edition of.
+fn album_of<'f>(files: &'f [FileMatches], release: &str) -> Option<&'f str> {
+    release_of(files, release).and_then(|candidate| candidate.release_group_id.as_deref())
+}
+
+/// The tied releases of the studio albums among them, when they are on
+/// several albums: an album wins over its singles, compilations or live
+/// albums.
+fn studio_albums<'a>(files: &[FileMatches], top: &[&'a str]) -> Vec<&'a str> {
+    let albums: HashSet<Option<&str>> =
+        top.iter().map(|release| album_of(files, release)).collect();
+    let studio: HashSet<&str> = top
+        .iter()
+        .filter(|release| {
+            release_of(files, release).and_then(|candidate| candidate.album_kind)
+                == Some(AlbumKind::Studio)
+        })
+        .filter_map(|release| album_of(files, release))
+        .collect();
+    if albums.len() < 2 || studio.is_empty() {
+        return Vec::new();
+    }
+    top.iter()
+        .copied()
+        .filter(|release| album_of(files, release).is_some_and(|album| studio.contains(album)))
+        .collect()
+}
+
+/// The earliest of the tied releases when they are editions of one album
+/// covering the same files: the album is what counts, and the earliest
+/// edition is the one a search picks too.
 fn equivalent_editions<'a>(
     files: &[FileMatches],
     coverage: &HashMap<&str, Vec<usize>>,
     top: &[&'a str],
 ) -> Option<&'a str> {
     let first = top.first()?;
-    let group = |release: &str| -> Option<String> {
-        files
-            .iter()
-            .flat_map(|file| &file.candidates)
-            .find(|candidate| candidate.release_id == release)
-            .and_then(|candidate| candidate.release_group_id.clone())
-    };
-    let group_of_first = group(first)?;
+    let album = album_of(files, first)?;
     if top
         .iter()
-        .any(|release| group(release).as_ref() != Some(&group_of_first))
+        .any(|release| album_of(files, release) != Some(album))
     {
         return None;
     }
@@ -249,22 +301,8 @@ fn equivalent_editions<'a>(
     if top.iter().any(|release| &coverage[release] != covered) {
         return None;
     }
-    for &index in covered {
-        let positions: HashSet<(Option<u32>, Option<u32>)> = files[index]
-            .candidates
-            .iter()
-            .filter(|candidate| top.contains(&candidate.release_id.as_str()))
-            .map(|candidate| (candidate.disc, candidate.track))
-            .collect();
-        if positions.len() != 1 {
-            return None;
-        }
-    }
     let date = |release: &str| -> String {
-        files
-            .iter()
-            .flat_map(|file| &file.candidates)
-            .find(|candidate| candidate.release_id == release)
+        release_of(files, release)
             .and_then(|candidate| candidate.date.clone())
             // Releases without a date sort last.
             .unwrap_or_else(|| "9999".into())
@@ -359,13 +397,50 @@ mod tests {
         let choices = choose(&[file(None, vec![reissue, original])]);
         assert_eq!(release_of(&choices[0]), "original", "the earliest");
 
-        // Different track numbers: not equivalent.
-        let a = candidate("a", "g1", "Album", 3);
-        let b = candidate("b", "g1", "Album", 4);
-        assert!(matches!(
-            choose(&[file(None, vec![a, b])])[0],
-            Choice::Review(_)
+        // The album counts, not where an edition puts the track.
+        let mut deluxe = candidate("deluxe", "g1", "Album", 4);
+        deluxe.date = Some("2011-05-01".into());
+        let first = candidate("first", "g1", "Album", 3);
+        let choices = choose(&[file(None, vec![deluxe, first])]);
+        assert_eq!(release_of(&choices[0]), "first");
+        assert!(matches!(choices[0], Choice::Release { track: Some(3), .. }));
+    }
+
+    #[test]
+    fn the_studio_album_wins_over_its_single_and_compilations() {
+        let kind = |mut candidate: Candidate, kind| {
+            candidate.album_kind = Some(kind);
+            candidate
+        };
+        let mut reissue = kind(candidate("reissue", "album", "Album", 1), AlbumKind::Studio);
+        reissue.date = Some("2024-01-01".into());
+        let candidates = vec![
+            kind(candidate("single", "single", "Song", 1), AlbumKind::Single),
+            kind(
+                candidate("best-of", "best-of", "Best Of", 7),
+                AlbumKind::Compilation,
+            ),
+            reissue,
+            kind(candidate("album", "album", "Album", 1), AlbumKind::Studio),
+        ];
+        let choices = choose(&[file(None, candidates.clone())]);
+        assert_eq!(
+            release_of(&choices[0]),
+            "album",
+            "the album's earliest edition"
+        );
+
+        // Two studio albums: nothing tells them apart, the others are left out.
+        let mut two = candidates;
+        two.push(kind(
+            candidate("other", "other", "Other", 2),
+            AlbumKind::Studio,
         ));
+        let choices = choose(&[file(None, two)]);
+        assert_eq!(
+            choices[0],
+            Choice::Review("matches 2 albums, none clearly better".into())
+        );
     }
 
     #[test]

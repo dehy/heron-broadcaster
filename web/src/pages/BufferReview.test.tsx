@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { Schemas } from "../api";
 import { t } from "../i18n";
 import { answer, renderApp, sent } from "../test/render";
-import { AlbumPicker, CandidateText, KindFilter, ReviewDialog, albumRows } from "./BufferReview";
+import { AlbumPicker, CandidateText, KindFilter, ReviewDialog, albumRows, reasonText, rowKeys } from "./BufferReview";
 
 type Candidate = Schemas["ReviewCandidate"];
 
@@ -72,6 +72,31 @@ describe("albumRows", () => {
     const { rows, widened } = albumRows(tracklist, ["studio"]);
     expect(rows.map((row) => row.recording_id)).toEqual(["rec-1", "rec-2"]);
     expect(widened).toBe(false);
+  });
+});
+
+describe("reasonText", () => {
+  it("says heron-librarian's reasons in the reader's language, keeping their numbers", () => {
+    expect(reasonText("matches 3 albums, none clearly better")).toBe(t("buffer.reason.albums", { count: "3" }));
+    expect(reasonText("found by its sound (AcoustID 94%): accept it")).toBe(
+      t("buffer.reason.foundBySound", { score: "94" }),
+    );
+    expect(reasonText("identification failed: timed out")).toBe(t("buffer.reason.failed", { error: "timed out" }));
+    expect(reasonText("something new")).toBe("something new");
+    expect(reasonText(null)).toBeUndefined();
+  });
+});
+
+describe("rowKeys", () => {
+  it("uses the row of a number, and the only row with A", () => {
+    const used: string[] = [];
+    const rows = [edition("r1", "g1", "One", "2001"), edition("r2", "g2", "Two", "2002")];
+    const keys = rowKeys(rows, (candidate) => used.push(candidate.release_id));
+    keys["2"]?.();
+    expect(used).toEqual(["r2"]);
+    expect(keys.a).toBeUndefined();
+    rowKeys(rows.slice(0, 1), (candidate) => used.push(candidate.release_id)).a?.();
+    expect(used).toEqual(["r2", "r1"]);
   });
 });
 
