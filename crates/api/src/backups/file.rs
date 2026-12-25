@@ -208,6 +208,8 @@ const TABLES: &[Table] = &[
                       UNION SELECT logo_hash FROM stations WHERE logo_hash IS NOT NULL)",
         ),
     },
+    // Any image, found or set by hand. Kept: those marked since stay so.
+    table("nsfw_covers", &[Hex("hash")], Mode::Keep, &[]),
     table(
         "stations",
         &[

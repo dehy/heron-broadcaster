@@ -51,6 +51,7 @@ pub fn router() -> OpenApiRouter<AppState> {
             put_track_cover,
             delete_track_cover
         ))
+        .routes(routes!(put_track_cover_nsfw))
         .routes(routes!(
             get_station_logo,
             put_station_logo,
@@ -113,6 +114,9 @@ pub struct TrackCover {
     /// Of the image as found.
     pub width: u32,
     pub height: u32,
+    /// Marked by hand as a sexual or violent image
+    /// (docs/library.md#nsfw-covers).
+    pub nsfw: bool,
     /// `/api/v1/public/covers/…`; `?size=96` for the thumbnail.
     pub url: String,
 }
@@ -159,6 +163,13 @@ pub struct ScopeQuery {
     /// The album's cover (the default), or the track's own.
     #[param(inline)]
     pub scope: Option<CoverScope>,
+}
+
+/// Whether a cover is not safe for work.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CoverNsfw {
+    pub nsfw: bool,
 }
 
 /// An image to fetch from an address.
@@ -265,9 +276,10 @@ async fn image(
 
 /// The cover a track shows: its own, else its album's.
 pub async fn track_cover(pool: &MySqlPool, track_id: u64) -> ApiResult<Option<TrackCover>> {
-    type Row = (Vec<u8>, String, Option<String>, String, u32, u32);
+    type Row = (Vec<u8>, String, Option<String>, String, u32, u32, bool);
     let row: Option<Row> = sqlx::query_as(
-        "SELECT c.hash, CAST(l.source AS CHAR), l.detail, l.scope, c.width, c.height
+        "SELECT c.hash, CAST(l.source AS CHAR), l.detail, l.scope, c.width, c.height,
+                EXISTS (SELECT 1 FROM nsfw_covers n WHERE n.hash = c.hash)
          FROM (SELECT cover_hash, source, detail, 'track' AS scope, 0 AS rank
                FROM track_covers WHERE track_id = ?
                UNION ALL
@@ -282,7 +294,7 @@ pub async fn track_cover(pool: &MySqlPool, track_id: u64) -> ApiResult<Option<Tr
     .fetch_optional(pool)
     .await?;
     Ok(
-        row.and_then(|(hash, source, detail, scope, width, height)| {
+        row.and_then(|(hash, source, detail, scope, width, height, nsfw)| {
             Some(TrackCover {
                 source: Source::parse(&source)?.into(),
                 detail,
@@ -293,6 +305,7 @@ pub async fn track_cover(pool: &MySqlPool, track_id: u64) -> ApiResult<Option<Tr
                 },
                 width,
                 height,
+                nsfw,
                 url: public_path(&hash),
             })
         }),
@@ -319,7 +332,8 @@ pub async fn track_candidates(pool: &MySqlPool, track_id: u64) -> ApiResult<Vec<
 pub struct PublicCovers {
     base: String,
     logo: Option<String>,
-    tracks: HashMap<u64, String>,
+    /// Each track's cover, and whether it is NSFW.
+    tracks: HashMap<u64, (String, bool)>,
 }
 
 impl PublicCovers {
@@ -344,7 +358,10 @@ impl PublicCovers {
         let mut tracks = HashMap::new();
         if !track_ids.is_empty() {
             let mut query = QueryBuilder::new(
-                "SELECT t.id, COALESCE(tc.cover_hash, ac.cover_hash) FROM tracks t
+                "SELECT t.id, COALESCE(tc.cover_hash, ac.cover_hash),
+                        EXISTS (SELECT 1 FROM nsfw_covers n
+                                WHERE n.hash = COALESCE(tc.cover_hash, ac.cover_hash))
+                 FROM tracks t
                  LEFT JOIN track_covers tc ON tc.track_id = t.id
                  LEFT JOIN album_covers ac ON ac.album_key = t.album_key
                  WHERE COALESCE(tc.cover_hash, ac.cover_hash) IS NOT NULL AND t.id IN (",
@@ -354,10 +371,10 @@ impl PublicCovers {
                 separated.push_bind(*id);
             }
             query.push(")");
-            let rows: Vec<(u64, Vec<u8>)> = query.build_query_as().fetch_all(pool).await?;
+            let rows: Vec<(u64, Vec<u8>, bool)> = query.build_query_as().fetch_all(pool).await?;
             tracks = rows
                 .into_iter()
-                .map(|(id, hash)| (id, public_path(&hash)))
+                .map(|(id, hash, nsfw)| (id, (public_path(&hash), nsfw)))
                 .collect();
         }
         Ok(Self {
@@ -371,8 +388,16 @@ impl PublicCovers {
     pub fn url(&self, track_id: Option<u64>) -> Option<String> {
         let path = track_id
             .and_then(|id| self.tracks.get(&id))
+            .map(|(path, _)| path)
             .or(self.logo.as_ref())?;
         Some(format!("{}{path}", self.base))
+    }
+
+    /// Whether the track's cover is NSFW; never the logo standing in for it.
+    pub fn nsfw(&self, track_id: Option<u64>) -> bool {
+        track_id
+            .and_then(|id| self.tracks.get(&id))
+            .is_some_and(|(_, nsfw)| *nsfw)
     }
 }
 
@@ -584,6 +609,40 @@ async fn delete_track_cover(
     tracing::info!(user = %user.username, track = id, scope = ?query.scope, "cover removed");
     look_again(&state, id).await;
     Ok(Json(track_cover(&state.pool, id).await?))
+}
+
+/// Marks the image the track shows as not safe for work (sexual or
+/// violent), or clears the mark: for every album and track with that image.
+/// Operators and admins.
+#[utoipa::path(put, path = "/tracks/{id}/cover/nsfw", tag = "library",
+    params(("id" = u64, Path)), request_body = CoverNsfw,
+    responses((status = 200, body = TrackCover), (status = "4XX", body = ErrorBody)))]
+async fn put_track_cover_nsfw(
+    user: CurrentUser,
+    State(state): State<AppState>,
+    Path(id): Path<u64>,
+    Json(request): Json<CoverNsfw>,
+) -> ApiResult<Json<TrackCover>> {
+    user.require(Role::Operator)?;
+    let mut cover = track_cover(&state.pool, id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("cover"))?;
+    let hash = cover
+        .url
+        .strip_prefix(PUBLIC_PATH)
+        .and_then(covers::parse_hex)
+        .ok_or_else(|| ApiError::Internal("the cover has no hash".to_owned()))?;
+    sqlx::query(if request.nsfw {
+        "INSERT IGNORE INTO nsfw_covers (hash) VALUES (?)"
+    } else {
+        "DELETE FROM nsfw_covers WHERE hash = ?"
+    })
+    .bind(&hash[..])
+    .execute(&state.pool)
+    .await?;
+    tracing::info!(user = %user.username, track = id, nsfw = request.nsfw, "cover NSFW mark set");
+    cover.nsfw = request.nsfw;
+    Ok(Json(cover))
 }
 
 /// Looks for a track's covers in its file and its folder again.
@@ -835,7 +894,7 @@ mod tests {
         let covers = PublicCovers {
             base: "https://radio.example.org".into(),
             logo: Some("/api/v1/public/covers/logo".into()),
-            tracks: HashMap::from([(1, "/api/v1/public/covers/one".into())]),
+            tracks: HashMap::from([(1, ("/api/v1/public/covers/one".into(), true))]),
         };
         assert_eq!(
             covers.url(Some(1)).as_deref(),
@@ -846,5 +905,8 @@ mod tests {
             Some("https://radio.example.org/api/v1/public/covers/logo")
         );
         assert_eq!(PublicCovers::default().url(Some(1)), None);
+        // The logo standing in for a cover is never NSFW.
+        assert!(covers.nsfw(Some(1)));
+        assert!(!covers.nsfw(Some(2)) && !covers.nsfw(None));
     }
 }

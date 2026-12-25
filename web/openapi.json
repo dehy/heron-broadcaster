@@ -20533,6 +20533,57 @@
         }
       }
     },
+    "/api/v1/tracks/{id}/cover/nsfw": {
+      "put": {
+        "tags": [
+          "library"
+        ],
+        "summary": "Marks the image the track shows as not safe for work (sexual or\nviolent), or clears the mark: for every album and track with that image.\nOperators and admins.",
+        "operationId": "put_track_cover_nsfw",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CoverNsfw"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrackCover"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/tracks/{id}/hook": {
       "put": {
         "tags": [
@@ -24769,6 +24820,19 @@
             ]
           }
         }
+      },
+      "CoverNsfw": {
+        "type": "object",
+        "description": "Whether a cover is not safe for work.",
+        "required": [
+          "nsfw"
+        ],
+        "properties": {
+          "nsfw": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
       },
       "CoverScope": {
         "type": "string",
@@ -33072,6 +33136,7 @@
         "type": "object",
         "description": "One play.",
         "required": [
+          "cover_nsfw",
           "new",
           "started_at_unix_ms"
         ],
@@ -33087,6 +33152,10 @@
               "string",
               "null"
             ]
+          },
+          "cover_nsfw": {
+            "type": "boolean",
+            "description": "Whether that cover is a sexual or violent image, to blur or hide\n(docs/library.md#nsfw-covers)."
           },
           "cover_url": {
             "type": [
@@ -33155,6 +33224,7 @@
         "type": "object",
         "description": "What plays on air.",
         "required": [
+          "cover_nsfw",
           "new",
           "started_at_unix_ms",
           "duration_ms",
@@ -33172,6 +33242,10 @@
               "string",
               "null"
             ]
+          },
+          "cover_nsfw": {
+            "type": "boolean",
+            "description": "Whether that cover is a sexual or violent image, to blur or hide\n(docs/library.md#nsfw-covers)."
           },
           "cover_url": {
             "type": [
@@ -38978,6 +39052,7 @@
           "scope",
           "width",
           "height",
+          "nsfw",
           "url"
         ],
         "properties": {
@@ -38992,6 +39067,10 @@
             "type": "integer",
             "format": "int32",
             "minimum": 0
+          },
+          "nsfw": {
+            "type": "boolean",
+            "description": "Marked by hand as a sexual or violent image\n(docs/library.md#nsfw-covers)."
           },
           "scope": {
             "$ref": "#/components/schemas/CoverScope"
@@ -40691,6 +40770,7 @@
         "description": "A track waiting in the queue.",
         "required": [
           "position",
+          "cover_nsfw",
           "new",
           "duration_ms",
           "planned_start_unix_ms"
@@ -40707,6 +40787,10 @@
               "string",
               "null"
             ]
+          },
+          "cover_nsfw": {
+            "type": "boolean",
+            "description": "Whether that cover is a sexual or violent image, to blur or hide\n(docs/library.md#nsfw-covers); filled by [`fill_details`]."
           },
           "cover_url": {
             "type": [

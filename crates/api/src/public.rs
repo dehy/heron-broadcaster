@@ -30,6 +30,9 @@ pub struct PublicTrack {
     pub album: Option<String>,
     /// Its cover, else the station's logo (docs/api.md#public-endpoints).
     pub cover_url: Option<String>,
+    /// Whether that cover is a sexual or violent image, to blur or hide
+    /// (docs/library.md#nsfw-covers).
+    pub cover_nsfw: bool,
     /// Its MusicBrainz identifiers; `null` when it has none.
     pub musicbrainz: Option<crate::musicbrainz_ids::MusicBrainzIds>,
     /// Marked as new by the station (docs/api.md#new-tracks).
@@ -65,6 +68,10 @@ pub struct PublicPlay {
     /// Its cover, else the station's logo.
     #[sqlx(skip)]
     pub cover_url: Option<String>,
+    /// Whether that cover is a sexual or violent image, to blur or hide
+    /// (docs/library.md#nsfw-covers).
+    #[sqlx(skip)]
+    pub cover_nsfw: bool,
     /// Its MusicBrainz identifiers; `null` when it has none.
     #[sqlx(skip)]
     pub musicbrainz: Option<crate::musicbrainz_ids::MusicBrainzIds>,
@@ -87,6 +94,9 @@ pub struct UpcomingTrack {
     pub album: Option<String>,
     /// Its cover, else the station's logo; filled by [`fill_details`].
     pub cover_url: Option<String>,
+    /// Whether that cover is a sexual or violent image, to blur or hide
+    /// (docs/library.md#nsfw-covers); filled by [`fill_details`].
+    pub cover_nsfw: bool,
     /// Its MusicBrainz identifiers, filled by [`fill_details`]; `null` when
     /// it has none.
     pub musicbrainz: Option<crate::musicbrainz_ids::MusicBrainzIds>,
@@ -130,6 +140,7 @@ pub fn upcoming(player: &PlayerState, now_ms: u64) -> Vec<(u64, UpcomingTrack)> 
                     title: track.title.clone(),
                     album: track.album.clone(),
                     cover_url: None,
+                    cover_nsfw: false,
                     musicbrainz: None,
                     new: false,
                     duration_ms: u64::try_from(crate::rotation::planned_length_ms(entry))
@@ -150,6 +161,7 @@ pub async fn fill_details(pool: &sqlx::MySqlPool, station_id: u64, tracks: &mut 
         Ok(covers) => {
             for track in tracks.iter_mut() {
                 track.cover_url = covers.url(track.track_id);
+                track.cover_nsfw = covers.nsfw(track.track_id);
             }
         }
         Err(error) => tracing::warn!(%error, "cannot read the covers"),
@@ -276,6 +288,7 @@ pub async fn now_playing_of(state: &AppState, station: &Station) -> NowPlaying {
                     title: track.title.clone(),
                     album: track.album.clone(),
                     cover_url: None,
+                    cover_nsfw: false,
                     musicbrainz: None,
                     new: false,
                     started_at_unix_ms: now.saturating_sub(deck.position_ms),
@@ -319,7 +332,10 @@ pub async fn now_playing_of(state: &AppState, station: &Station) -> NowPlaying {
     if let Some(track) = &mut track {
         let ids: Vec<u64> = track_id.into_iter().collect();
         match crate::covers::PublicCovers::load(&state.pool, station.id(), &ids).await {
-            Ok(covers) => track.cover_url = covers.url(track_id),
+            Ok(covers) => {
+                track.cover_url = covers.url(track_id);
+                track.cover_nsfw = covers.nsfw(track_id);
+            }
             Err(error) => tracing::warn!(%error, "cannot read the cover"),
         }
         track.musicbrainz = crate::musicbrainz_ids::of(&state.pool, track_id).await;
@@ -406,6 +422,7 @@ async fn public_history(
     let found = crate::musicbrainz_ids::load(&state.pool, &ids).await?;
     for play in &mut plays {
         play.cover_url = covers.url(play.track_id);
+        play.cover_nsfw = covers.nsfw(play.track_id);
         play.musicbrainz = play.track_id.and_then(|id| found.get(&id).cloned());
     }
     Ok(([(header::CACHE_CONTROL, "public, max-age=15")], Json(plays)))
@@ -445,6 +462,7 @@ async fn last_song(
                 title,
                 album,
                 cover_url: None,
+                cover_nsfw: false,
                 musicbrainz: None,
                 new: false,
                 started_at_unix_ms: started,

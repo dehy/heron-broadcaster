@@ -4534,6 +4534,15 @@ async fn webhooks_report_track_changes_and_public_endpoints_answer_anyone() {
     .execute(pool)
     .await
     .unwrap();
+    // Their cover, marked NSFW, too.
+    for sql in [
+        "INSERT INTO covers (hash, width, height) VALUES (REPEAT('n', 32), 600, 600)",
+        "INSERT INTO nsfw_covers (hash) VALUES (REPEAT('n', 32))",
+        "INSERT INTO track_covers (track_id, cover_hash, source)
+         SELECT id, REPEAT('n', 32), 'embedded' FROM tracks",
+    ] {
+        sqlx::query(sql).execute(pool).await.unwrap();
+    }
     // Details of an earlier match, not fetched again yet: left out.
     sqlx::query(
         "INSERT INTO track_musicbrainz (track_id, release_id, recording_id, first_release_year)
@@ -4655,6 +4664,7 @@ async fn webhooks_report_track_changes_and_public_endpoints_answer_anyone() {
         );
         assert_eq!(headers["x-heron-event"], payload["event"].as_str().unwrap());
         assert_eq!(payload["track"]["musicbrainz"], identified, "{payload}");
+        assert_eq!(payload["track"]["cover_nsfw"], true, "{payload}");
         reported.push((payload["event"].as_str().unwrap().to_owned(), event_at));
     }
     for change in &expected {
@@ -10772,6 +10782,28 @@ async fn covers_are_set_by_hand_shown_and_backed_up() {
 
     // Served by hash to anyone, cached for a year; by track to those signed in.
     let http = reqwest::Client::new();
+
+    // Marked NSFW: the image, on the track's page and outside.
+    let nsfw = |track: u64| format!("/tracks/{track}/cover/nsfw");
+    let (status, _) = viewer
+        .send(Method::PUT, &nsfw(t[0]), json!({"nsfw": true}))
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = admin
+        .send(Method::PUT, &nsfw(t[2]), json!({"nsfw": true}))
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "no cover");
+    // Twice is the same as once; cleared, it is gone.
+    for (track, on) in [(t[0], true), (t[0], true), (t[1], true), (t[1], false)] {
+        let (status, cover) = admin
+            .send(Method::PUT, &nsfw(track), json!({"nsfw": on}))
+            .await;
+        assert_eq!(status, StatusCode::OK, "{cover}");
+        assert_eq!(cover["nsfw"], on);
+        let page = viewer.get(&format!("/tracks/{track}")).await;
+        assert_eq!(page["cover"]["nsfw"], on, "{page}");
+    }
+
     let response = http
         .get(format!("http://{}{url}?size=96", station.api))
         .send()
@@ -10884,6 +10916,20 @@ async fn covers_are_set_by_hand_shown_and_backed_up() {
         cover_of(&plays, "Track 1"),
         json!(format!("https://radio.example.org{url}"))
     );
+    let nsfw_of = |title: &str| {
+        plays
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|play| play["title"] == title)
+            .map(|play| play["cover_nsfw"].clone())
+            .unwrap()
+    };
+    assert_eq!(
+        (nsfw_of("Track 1"), nsfw_of("Track 3")),
+        (json!(true), json!(false)),
+        "the logo is not NSFW"
+    );
     // Heron's own history: the cover or nothing.
     let history = admin.get("/history").await;
     assert_eq!(cover_of(&history, "Track 3"), Value::Null);
@@ -10928,10 +10974,12 @@ async fn covers_are_set_by_hand_shown_and_backed_up() {
             .await
             .unwrap();
     }
-    sqlx::query("DELETE FROM covers")
-        .execute(pool)
-        .await
-        .unwrap();
+    for table in ["covers", "nsfw_covers"] {
+        sqlx::query(sqlx::AssertSqlSafe(format!("DELETE FROM {table}")))
+            .execute(pool)
+            .await
+            .unwrap();
+    }
     // The covers folder lost too.
     std::fs::remove_dir_all(station.covers.path()).unwrap();
     let mut tx = pool.begin().await.unwrap();
@@ -10948,6 +10996,8 @@ async fn covers_are_set_by_hand_shown_and_backed_up() {
         .map(|track| &track["cover_url"])
         .collect();
     assert_eq!(restored.iter().filter(|url| !url.is_null()).count(), 2);
+    let page = viewer.get(&format!("/tracks/{}", t[0])).await;
+    assert_eq!(page["cover"]["nsfw"], true, "{page}");
     let logo_back: Option<Vec<u8>> =
         sqlx::query_scalar("SELECT logo_hash FROM stations WHERE id = 1")
             .fetch_one(pool)

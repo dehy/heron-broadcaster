@@ -201,6 +201,9 @@ pub struct PayloadTrack {
     /// Its cover, else the station's logo: a full address when the station
     /// has its public address (docs/api.md#public-endpoints).
     pub cover_url: Option<String>,
+    /// Whether that cover is a sexual or violent image, to blur or hide
+    /// (docs/library.md#nsfw-covers).
+    pub cover_nsfw: bool,
     /// Its MusicBrainz identifiers; `null` when it has none.
     pub musicbrainz: Option<crate::musicbrainz_ids::MusicBrainzIds>,
     /// Marked as new by the station (docs/api.md#new-tracks).
@@ -282,6 +285,7 @@ impl Payload {
                 title: track.title.clone(),
                 album: track.album.clone(),
                 cover_url: None,
+                cover_nsfw: false,
                 musicbrainz: None,
                 new: false,
                 duration_ms: track.duration_ms,
@@ -384,6 +388,9 @@ impl Payload {
             "album" => text(track.and_then(|track| track.album.as_ref())),
             "cover_url" => text(track.and_then(|track| track.cover_url.as_ref())),
             "new" => track.map(|track| track.new.to_string()).unwrap_or_default(),
+            "cover_nsfw" => track
+                .map(|track| track.cover_nsfw.to_string())
+                .unwrap_or_default(),
             "duration_ms" => track
                 .map(|track| track.duration_ms.to_string())
                 .unwrap_or_default(),
@@ -446,6 +453,9 @@ impl Payload {
                     _ => return None,
                 }
             }
+            "next.cover_nsfw" => next
+                .map(|next| next.cover_nsfw.to_string())
+                .unwrap_or_default(),
             "next.planned_start_unix_ms" => next
                 .map(|next| next.planned_start_unix_ms.to_string())
                 .unwrap_or_default(),
@@ -455,7 +465,7 @@ impl Payload {
 }
 
 /// The placeholders a body template can use.
-pub const PLACEHOLDERS: [&str; 34] = [
+pub const PLACEHOLDERS: [&str; 36] = [
     "event",
     "station",
     "delivery_id",
@@ -465,6 +475,7 @@ pub const PLACEHOLDERS: [&str; 34] = [
     "title",
     "album",
     "cover_url",
+    "cover_nsfw",
     "duration_ms",
     "deck",
     "source",
@@ -475,6 +486,7 @@ pub const PLACEHOLDERS: [&str; 34] = [
     "next.title",
     "next.album",
     "next.cover_url",
+    "next.cover_nsfw",
     "next.planned_start_unix_ms",
     "message",
     "show.module",
@@ -757,7 +769,10 @@ impl Webhooks {
         if let (Some(track), false) = (payload.track.as_mut(), matching.is_empty()) {
             let ids: Vec<u64> = track.track_id.into_iter().collect();
             match crate::covers::PublicCovers::load(&self.pool, station_id, &ids).await {
-                Ok(covers) => track.cover_url = covers.url(track.track_id),
+                Ok(covers) => {
+                    track.cover_url = covers.url(track.track_id);
+                    track.cover_nsfw = covers.nsfw(track.track_id);
+                }
                 Err(error) => tracing::warn!(%error, "cannot read the cover"),
             }
             track.musicbrainz = crate::musicbrainz_ids::of(&self.pool, track.track_id).await;
@@ -1816,6 +1831,22 @@ mod tests {
     }
 
     #[test]
+    fn tracks_say_whether_their_cover_is_nsfw() {
+        let mut started = Payload::of(&ended(EndReason::Finished));
+        let text = "[{{cover_nsfw}}]";
+        assert_eq!(render(text, "text/plain", &started), "[false]");
+        started.track.as_mut().unwrap().cover_nsfw = true;
+        let body: serde_json::Value = serde_json::from_str(&body_default(&started)).unwrap();
+        assert_eq!(body["track"]["cover_nsfw"], true);
+        assert_eq!(render(text, "text/plain", &started), "[true]");
+        assert_eq!(render(text, "text/plain", &Payload::ping()), "[]");
+        assert_eq!(
+            render("[{{next.cover_nsfw}}]", "text/plain", &started),
+            "[]"
+        );
+    }
+
+    #[test]
     fn tracks_carry_their_musicbrainz_identifiers() {
         let mut started = Payload::of(&ended(EndReason::Finished));
         let body: serde_json::Value = serde_json::from_str(&body_default(&started)).unwrap();
@@ -1891,6 +1922,7 @@ mod tests {
             title: Some("Space \"Cowboy\"".to_owned()),
             album: None,
             cover_url: None,
+            cover_nsfw: false,
             musicbrainz: None,
             new: true,
             duration_ms: 212_000,

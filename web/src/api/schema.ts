@@ -6337,6 +6337,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tracks/{id}/cover/nsfw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Marks the image the track shows as not safe for work (sexual or
+         *     violent), or clears the mark: for every album and track with that image.
+         *     Operators and admins.
+         */
+        put: operations["put_track_cover_nsfw"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tracks/{id}/hook": {
         parameters: {
             query?: never;
@@ -8181,6 +8202,10 @@ export interface components {
             /** @description The release's front cover (250 px) on the Cover Art Archive. */
             thumbnail_url: string;
             title?: string | null;
+        };
+        /** @description Whether a cover is not safe for work. */
+        CoverNsfw: {
+            nsfw: boolean;
         };
         /** @enum {string} */
         CoverScope: "album" | "track";
@@ -11762,6 +11787,11 @@ export interface components {
         PublicPlay: {
             album?: string | null;
             artist?: string | null;
+            /**
+             * @description Whether that cover is a sexual or violent image, to blur or hide
+             *     (docs/library.md#nsfw-covers).
+             */
+            cover_nsfw: boolean;
             /** @description Its cover, else the station's logo. */
             cover_url?: string | null;
             /**
@@ -11786,6 +11816,11 @@ export interface components {
         PublicTrack: {
             album?: string | null;
             artist?: string | null;
+            /**
+             * @description Whether that cover is a sexual or violent image, to blur or hide
+             *     (docs/library.md#nsfw-covers).
+             */
+            cover_nsfw: boolean;
             /** @description Its cover, else the station's logo (docs/api.md#public-endpoints). */
             cover_url?: string | null;
             dedication?: components["schemas"]["OnAirDedication"] | null;
@@ -14140,6 +14175,11 @@ export interface components {
             detail?: string | null;
             /** Format: int32 */
             height: number;
+            /**
+             * @description Marked by hand as a sexual or violent image
+             *     (docs/library.md#nsfw-covers).
+             */
+            nsfw: boolean;
             scope: components["schemas"]["CoverScope"];
             source: components["schemas"]["CoverSource"];
             /** @description `/api/v1/public/covers/…`; `?size=96` for the thumbnail. */
@@ -14777,6 +14817,11 @@ export interface components {
         UpcomingTrack: {
             album?: string | null;
             artist?: string | null;
+            /**
+             * @description Whether that cover is a sexual or violent image, to blur or hide
+             *     (docs/library.md#nsfw-covers); filled by [`fill_details`].
+             */
+            cover_nsfw: boolean;
             /** @description Its cover, else the station's logo; filled by [`fill_details`]. */
             cover_url?: string | null;
             /**
@@ -29403,6 +29448,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TrackCover"] | null;
+                };
+            };
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    put_track_cover_nsfw: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CoverNsfw"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackCover"];
                 };
             };
             "4XX": {
