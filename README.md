@@ -128,6 +128,7 @@ curl -b cookies -X POST -H 'X-Requested-With: curl' $api/player/skip
 | `heron-engine` | Real-time playout, encoders, outputs | 8081, gRPC control on 50051 |
 | `heron-relay` | Holds the engine's connections to stream servers, so an upgrade hands them to the new engine ([Upgrading](docs/upgrading.md)) | Unix socket in the `engine-relay` volume |
 | `mariadb` | Database | 3306 |
+| `heron-hls` | Optional: serves the [HLS](docs/hls.md) outputs to listeners (`--profile hls`) | 80, published on `HERON_HLS_PORT` (8002) |
 | `icecast` | Optional local Icecast server (`--profile icecast`), `/live` falling back to `/fallback` | 8000, published on `HERON_ICECAST_PORT` (8010) |
 | `icecast-fallback` | Loops an MP3 (silence by default) on Icecast's `/fallback` (`--profile icecast`) | none |
 

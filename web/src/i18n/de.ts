@@ -1900,6 +1900,13 @@ const de = {
   "outputs.publicUrlHint": "Wie Hörer den Server erreichen, z. B. https://stream.example.org. Standard: Host und Port",
   "outputs.json": "Einstellungen (JSON)",
   "outputs.jsonHint": "Die Einstellungen dieser Art stehen in docs/outputs.md",
+  "outputs.hlsBitrates": "Bitraten",
+  "outputs.hlsBitratesHelp": "Player wählen daraus, und Hörer können bei der niedrigsten bleiben, um Daten zu sparen. Nur AAC-LC-Profile mit 48 kHz.",
+  "outputs.hlsFolder": "Ordner",
+  "outputs.hlsFolderHint": "In der Adresse für die Hörer: Kleinbuchstaben, Ziffern und -",
+  "outputs.hlsSegment": "Segment (Sekunden)",
+  "outputs.hlsSegmentHint": "Kürzer ist näher an der Sendung, mit mehr Anfragen",
+  "outputs.hlsSegments": "Segmente in der Playlist",
   "outputs.newProfileTitle": "Neues Encoder-Profil",
   "outputs.profileInUse": {
     one: "{count} Ausgang verwendet dieses Profil: Er verbindet sich mit der neuen Kodierung neu.",

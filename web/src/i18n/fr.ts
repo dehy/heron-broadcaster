@@ -1907,6 +1907,13 @@ const fr = {
   "outputs.publicUrlHint": "Adresse du serveur pour les auditeurs, ex. https://stream.example.org. Par défaut, l'hôte et le port",
   "outputs.json": "Réglages (JSON)",
   "outputs.jsonHint": "Voir docs/outputs.md pour les réglages de ce type",
+  "outputs.hlsBitrates": "Débits",
+  "outputs.hlsBitratesHelp": "Les lecteurs choisissent parmi eux, et les auditeurs peuvent rester au plus bas pour économiser leurs données. Profils AAC-LC à 48 kHz uniquement.",
+  "outputs.hlsFolder": "Dossier",
+  "outputs.hlsFolderHint": "Dans l'adresse que les auditeurs utilisent : lettres minuscules, chiffres et -",
+  "outputs.hlsSegment": "Segment (secondes)",
+  "outputs.hlsSegmentHint": "Plus court, plus proche du direct, avec plus de requêtes",
+  "outputs.hlsSegments": "Segments dans la playlist",
   "outputs.newProfileTitle": "Nouveau profil d'encodage",
   "outputs.profileInUse": {
     one: "{count} sortie utilise ce profil : elle se reconnecte avec le nouvel encodage.",

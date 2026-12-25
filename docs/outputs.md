@@ -89,12 +89,14 @@ An AAC+ stream for mobile listeners: `{"codec": "libfdk_aac", "profile": "aac_he
 
 ### Default profiles
 
-A fresh install creates two encoder profiles, so a new station only has to enter its server details:
+A fresh install creates four encoder profiles, so a new station only has to enter its server details:
 
 | Profile | Encoder | Mode | Bitrate | Sample rate | Channels | Default for |
 |---|---|---|---|---|---|---|
 | `MP3 128k` | MP3 (LAME) | CBR | 128 kbps | 44.1 kHz | stereo | new Icecast / Shoutcast outputs |
 | `AAC 96k` | AAC-LC | CBR | 96 kbps | 48 kHz | stereo | — |
+| `AAC 128k` | AAC-LC | CBR | 128 kbps | 48 kHz | stereo | new [HLS](hls.md) outputs |
+| `AAC 64k` | AAC-LC | CBR | 64 kbps | 48 kHz | stereo | new [HLS](hls.md) outputs, low data |
 
 Why these:
 

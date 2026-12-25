@@ -59,6 +59,9 @@ pub struct AppState {
     /// The hash of the gateway token (`HERON_PUBLIC_TOKEN`), which only
     /// `heron-public` sends; none refuses the gateway.
     pub gateway_token: crate::gateway::GatewayToken,
+    /// Where listeners reach the HLS outputs' folders
+    /// (`HERON_HLS_PUBLIC_URL`).
+    pub hls_public_url: Option<Arc<str>>,
 }
 
 #[derive(OpenApi)]

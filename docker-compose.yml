@@ -85,6 +85,8 @@ services:
       # The token heron-public sends; the gateway routes refuse it when
       # empty (docs/listener-interaction.md).
       HERON_PUBLIC_TOKEN: ${HERON_PUBLIC_TOKEN:-}
+      # Where listeners reach heron-hls, for the Listen links (docs/hls.md).
+      HERON_HLS_PUBLIC_URL: ${HERON_HLS_PUBLIC_URL:-}
     volumes:
       # Read-only: only heron-librarian writes to the library.
       - ${HERON_MUSIC_DIR:-./data/music}:/music:ro
@@ -200,12 +202,15 @@ services:
       # The external FFmpeg encoder's binary (docs/outputs.md), mounted with a
       # docker-compose.override.yml; ffmpeg on the PATH when empty.
       HERON_FFMPEG: ${HERON_FFMPEG:-}
+      # HLS outputs write their folders there (docs/hls.md).
+      HERON_HLS_DIR: /var/lib/heron/hls
     volumes:
       - ${HERON_MUSIC_DIR:-./data/music}:/music:ro
       - ${HERON_FALLBACK_DIR:-./data/fallback}:/var/lib/heron/fallback:ro
       # Configuration (outputs, playout settings) kept across restarts.
       - engine-state:/var/lib/heron/engine
       - engine-relay:/run/heron/relay
+      - hls:/var/lib/heron/hls
 
   # Holds the engine's connections to stream servers, so they outlive the
   # engine's container on upgrades. Tiny and seldom changed: scripts/upgrade.sh
@@ -288,6 +293,24 @@ services:
     ports:
       - "${HERON_PUBLIC_PORT:-8001}:8084"
 
+  # Serves the HLS outputs to listeners (docs/hls.md). Started with the
+  # `hls` profile: `docker compose --profile hls up -d`.
+  heron-hls:
+    profiles: [hls]
+    image: nginx:1.31-alpine
+    restart: unless-stopped
+    cpu_shares: 1024
+    volumes:
+      - ./docker/hls/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - hls:/hls:ro
+    ports:
+      - "${HERON_HLS_PORT:-8002}:80"
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
   heron-web:
     build:
       context: .
@@ -310,3 +333,4 @@ volumes:
   mariadb-data:
   engine-state:
   engine-relay:
+  hls:

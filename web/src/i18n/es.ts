@@ -1900,6 +1900,13 @@ const es = {
   "outputs.publicUrlHint": "Cómo llegan los oyentes al servidor, p. ej. https://stream.example.org. Por defecto, el host y el puerto",
   "outputs.json": "Ajustes (JSON)",
   "outputs.jsonHint": "Véase docs/outputs.md para los ajustes de este tipo",
+  "outputs.hlsBitrates": "Tasas de bits",
+  "outputs.hlsBitratesHelp": "Los reproductores eligen entre ellas, y los oyentes pueden quedarse en la más baja para ahorrar datos. Solo perfiles AAC-LC a 48 kHz.",
+  "outputs.hlsFolder": "Carpeta",
+  "outputs.hlsFolderHint": "En la dirección que usan los oyentes: letras minúsculas, cifras y -",
+  "outputs.hlsSegment": "Segmento (segundos)",
+  "outputs.hlsSegmentHint": "Más corto, más cerca del directo, con más peticiones",
+  "outputs.hlsSegments": "Segmentos en la lista",
   "outputs.newProfileTitle": "Nuevo perfil de codificación",
   "outputs.profileInUse": {
     one: "{count} salida usa este perfil: se vuelve a conectar con la nueva codificación.",

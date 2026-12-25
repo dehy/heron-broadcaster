@@ -7548,7 +7548,7 @@
         "tags": [
           "outputs"
         ],
-        "summary": "Copies an output: the same server, profile and details, its name\nfollowed by `(copy)`, its mount by `-copy`, and disabled, so that two\noutputs never send to one mount. Admins only.",
+        "summary": "Copies an output: the same server, profile and details, its name\nfollowed by `(copy)`, its mount or folder by `-copy`, and disabled, so\nthat two outputs never send to one mount. Admins only.",
         "operationId": "duplicate_output",
         "parameters": [
           {
@@ -14704,7 +14704,7 @@
         "tags": [
           "outputs"
         ],
-        "summary": "Copies an output: the same server, profile and details, its name\nfollowed by `(copy)`, its mount by `-copy`, and disabled, so that two\noutputs never send to one mount. Admins only.",
+        "summary": "Copies an output: the same server, profile and details, its name\nfollowed by `(copy)`, its mount or folder by `-copy`, and disabled, so\nthat two outputs never send to one mount. Admins only.",
         "operationId": "duplicate_output_on_station",
         "parameters": [
           {
@@ -31758,7 +31758,7 @@
         "properties": {
           "config": {
             "type": "object",
-            "description": "Its own settings: Icecast's `mount`. Credentials left out keep\ntheir stored value."
+            "description": "Its own settings: Icecast's `mount`; HLS's `folder`, `segment_s` and\n`playlist_segments`. Credentials left out keep their stored value."
           },
           "details": {
             "$ref": "#/components/schemas/DetailOverrides",
@@ -31771,6 +31771,15 @@
             "type": "integer",
             "format": "int64",
             "minimum": 0
+          },
+          "extra_encoder_profile_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            },
+            "description": "The other bitrates, for HLS only."
           },
           "kind": {
             "$ref": "#/components/schemas/OutputKind"
@@ -31916,6 +31925,7 @@
           "name",
           "kind",
           "encoder_profile_id",
+          "extra_encoder_profile_ids",
           "config",
           "details",
           "secrets_set",
@@ -31939,6 +31949,15 @@
             "format": "int64",
             "minimum": 0
           },
+          "extra_encoder_profile_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            },
+            "description": "An HLS output's other bitrates."
+          },
           "id": {
             "type": "integer",
             "format": "int64",
@@ -31952,7 +31971,7 @@
               "string",
               "null"
             ],
-            "description": "Where listeners can play the stream (Icecast)."
+            "description": "Where listeners can play the stream (Icecast, and HLS once\n`HERON_HLS_PUBLIC_URL` is set)."
           },
           "metadata_enabled": {
             "type": "boolean"

@@ -2729,8 +2729,8 @@ export interface paths {
         put?: never;
         /**
          * Copies an output: the same server, profile and details, its name
-         *     followed by `(copy)`, its mount by `-copy`, and disabled, so that two
-         *     outputs never send to one mount. Admins only.
+         *     followed by `(copy)`, its mount or folder by `-copy`, and disabled, so
+         *     that two outputs never send to one mount. Admins only.
          */
         post: operations["duplicate_output"];
         delete?: never;
@@ -4921,8 +4921,8 @@ export interface paths {
         put?: never;
         /**
          * Copies an output: the same server, profile and details, its name
-         *     followed by `(copy)`, its mount by `-copy`, and disabled, so that two
-         *     outputs never send to one mount. Admins only.
+         *     followed by `(copy)`, its mount or folder by `-copy`, and disabled, so
+         *     that two outputs never send to one mount. Admins only.
          */
         post: operations["duplicate_output_on_station"];
         delete?: never;
@@ -11226,8 +11226,8 @@ export interface components {
         OutputConnection: "stopped" | "connecting" | "connected" | "reconnecting";
         OutputInput: {
             /**
-             * @description Its own settings: Icecast's `mount`. Credentials left out keep
-             *     their stored value.
+             * @description Its own settings: Icecast's `mount`; HLS's `folder`, `segment_s` and
+             *     `playlist_segments`. Credentials left out keep their stored value.
              */
             config: Record<string, never>;
             /**
@@ -11238,6 +11238,8 @@ export interface components {
             enabled?: boolean;
             /** Format: int64 */
             encoder_profile_id: number;
+            /** @description The other bitrates, for HLS only. */
+            extra_encoder_profile_ids?: number[];
             kind: components["schemas"]["OutputKind"];
             metadata_enabled?: boolean;
             name: string;
@@ -11293,10 +11295,15 @@ export interface components {
             enabled: boolean;
             /** Format: int64 */
             encoder_profile_id: number;
+            /** @description An HLS output's other bitrates. */
+            extra_encoder_profile_ids: number[];
             /** Format: int64 */
             id: number;
             kind: components["schemas"]["OutputKind"];
-            /** @description Where listeners can play the stream (Icecast). */
+            /**
+             * @description Where listeners can play the stream (Icecast, and HLS once
+             *     `HERON_HLS_PUBLIC_URL` is set).
+             */
             listen_url?: string | null;
             metadata_enabled: boolean;
             name: string;

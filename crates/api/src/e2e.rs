@@ -204,6 +204,7 @@ impl Station {
             ])),
             two_factor: Default::default(),
             gateway_token: crate::gateway::token_from(Some(GATEWAY_TOKEN)),
+            hls_public_url: Some("https://hls.example.org/".into()),
         };
         let http = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let api = http.local_addr().unwrap();
@@ -2175,6 +2176,98 @@ async fn queued_tracks_follow_the_library() {
     )
     .await;
     station.stop().await;
+}
+
+/// An HLS output in two bitrates: checked, pushed whole, duplicated to
+/// another folder.
+#[tokio::test(flavor = "multi_thread")]
+async fn hls_outputs_have_several_bitrates() {
+    let Some(station) = Station::start().await else {
+        return;
+    };
+    let admin = station.signed_in("admin").await;
+    let profiles = admin.get("/encoder-profiles").await;
+    let profile = |name: &str| {
+        let mut all = profiles.as_array().unwrap().iter();
+        all.find(|p| p["name"] == name).unwrap()["id"].clone()
+    };
+    let (low, high, mp3) = (profile("AAC 64k"), profile("AAC 128k"), profile("MP3 128k"));
+    let hls = |name: &str, folder: &str, extra: Value| {
+        json!({"name": name, "kind": "hls", "encoder_profile_id": high,
+               "extra_encoder_profile_ids": extra, "config": {"folder": folder}})
+    };
+    for (bad, expected) in [
+        (
+            hls("A", "../a", json!([low])),
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+        (
+            hls("A", "a", json!([mp3])),
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+        (
+            hls("A", "a", json!([low, low])),
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+        (
+            hls("A", "a", json!([999_999])),
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+    ] {
+        let (status, body) = admin.send(Method::POST, "/outputs", bad.clone()).await;
+        assert_eq!(status, expected, "{bad}: {body}");
+    }
+    let (status, output) = admin
+        .send(Method::POST, "/outputs", hls("HLS", "main", json!([low])))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{output}");
+    assert_eq!(output["extra_encoder_profile_ids"], json!([low]));
+    assert_eq!(
+        output["listen_url"],
+        "https://hls.example.org/main/live.m3u8"
+    );
+    let id = output["id"].as_u64().unwrap();
+    eventually(
+        "both bitrates in the engine",
+        Duration::from_secs(10),
+        || async {
+            let config = station.state.stations.first().engine.config().await.ok()?;
+            let config: heron_core::OutputsConfig =
+                serde_json::from_str(&config.outputs_json).ok()?;
+            let output = config.outputs.into_iter().find(|o| o.id == id)?;
+            (json!(output.extra_encoder_profile_ids) == json!([low])).then_some(())
+        },
+    )
+    .await;
+    // A profile that is an extra bitrate is used too.
+    let used = admin.get(&format!("/encoder-profiles/{low}")).await;
+    assert_eq!(used["outputs"], 1);
+    let (status, _) = admin
+        .request(Method::DELETE, &format!("/encoder-profiles/{low}"), None)
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+
+    let (status, body) = admin
+        .send(Method::POST, "/outputs", hls("Other", "main", json!([])))
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    let (status, copy) = admin
+        .request(Method::POST, &format!("/outputs/{id}/duplicate"), None)
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{copy}");
+    assert_eq!(copy["config"]["folder"], "main-copy");
+    assert_eq!(copy["extra_encoder_profile_ids"], json!([low]));
+
+    // Its own folder is no conflict; a bitrate less.
+    let (status, changed) = admin
+        .send(
+            Method::PUT,
+            &format!("/outputs/{id}"),
+            hls("HLS", "main", json!([])),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{changed}");
+    assert_eq!(changed["extra_encoder_profile_ids"], json!([]));
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -1898,6 +1898,13 @@ const en = {
   "outputs.publicUrlHint": "How listeners reach the server, e.g. https://stream.example.org. Defaults to the host and port",
   "outputs.json": "Settings (JSON)",
   "outputs.jsonHint": "See docs/outputs.md for this kind's settings",
+  "outputs.hlsBitrates": "Bitrates",
+  "outputs.hlsBitratesHelp": "Players choose among them, and listeners can keep to the lowest to save data. AAC-LC profiles at 48 kHz only.",
+  "outputs.hlsFolder": "Folder",
+  "outputs.hlsFolderHint": "In the address listeners use: lowercase letters, digits and -",
+  "outputs.hlsSegment": "Segment (seconds)",
+  "outputs.hlsSegmentHint": "Shorter is closer to the air, with more requests",
+  "outputs.hlsSegments": "Segments in the playlist",
   "outputs.newProfileTitle": "New encoder profile",
   "outputs.profileInUse": {
     one: "{count} output uses this profile: it reconnects with the new encoding.",

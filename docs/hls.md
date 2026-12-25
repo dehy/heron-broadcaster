@@ -2,7 +2,7 @@
 
 HLS (HTTP Live Streaming) is how phones, TVs and browsers listen best: the stream is cut into short files (**segments**), listed in a **playlist** the player reads again every few seconds. Nothing stays connected, so a listener keeps the stream when their network changes, and the player picks the bitrate.
 
-Being built in [M24](roadmap/m24-hls.md): **the engine writes the files; the settings in the API and the web interface, `heron-hls` and the listener counts are not built yet.**
+Being built in [M24](roadmap/m24-hls.md): **counting the listeners is not built yet**, nor the session IDs in the links.
 
 ```
 encoder AAC 64k  ──┐               ┌─ live.m3u8, live-64k.m3u8 (the bitrates)
@@ -63,7 +63,9 @@ The output is not a connection: nothing is handed over but the files.
 
 ## Serving the files
 
-`heron-hls`, a stock nginx with Heron's configuration, serves the `hls` volume, read-only. It is optional: the `hls` Compose profile. The engine never serves listeners, and listeners never reach `heron-web`.
+`heron-hls`, a stock nginx with Heron's configuration (`docker/hls/nginx.conf`), serves the `hls` volume, read-only. It is optional: start it with `docker compose --profile hls up -d`. It listens on `HERON_HLS_PORT` (8002); put it behind HTTPS like the web interface, and set `HERON_HLS_PUBLIC_URL` to the address listeners use for the **Listen** links of the web interface (`https://hls.example.org/<folder>/live.m3u8`). The engine never serves listeners, and listeners never reach `heron-web`.
+
+With Docker Swarm, the engine and `heron-hls` run on the same node, or share the volume.
 
 It allows any website to play the stream (CORS), keeps segments cacheable and playlists not. A CDN in front may cache the segments; **playlists must come from `heron-hls`**, or their listeners are not counted.
 
