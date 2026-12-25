@@ -105,7 +105,7 @@ Why these:
 - **Opus** is not created by default: it is the most efficient codec, but some hardware players and stream directories still do not support it. Stations can add an Opus profile in one click.
 - No outputs are created by default: they need the station's own server address and credentials.
 
-The default profiles are seeded by migrations: `MP3 128k` in [M2](roadmap/m2-engine-core.md), `AAC 96k` with the AAC-LC encoder in [M11](roadmap/m11-sinks-live-dj.md).
+The default profiles are seeded by migrations: `MP3 128k` in [M2](roadmap/m2-engine-core.md), `AAC 96k` with the AAC-LC encoder in [M11](roadmap/m11-sinks-live-dj.md), `AAC 64k` and `AAC 128k` in [M24](roadmap/m24-hls.md).
 
 ## Outputs (sinks)
 

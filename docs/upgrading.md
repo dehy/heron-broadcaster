@@ -254,11 +254,7 @@ With Swarm, run `docker cp <heron-api container>:/var/lib/heron/covers/. data/co
 
 **HLS outputs** ([HLS](hls.md)) need the new `docker-compose.yml`: the engine writes to a new `hls` volume (`HERON_HLS_DIR`), and the optional `heron-hls` service serves it. With Swarm, add the volume and the variable to the engine, and the service, to the stack file. Set `HERON_HLS_TOKEN` in `.env` (`openssl rand -hex 32`), for `heron-api` and `heron-hls`, to count their listeners, and `HERON_HLS_TRUSTED_PROXY` behind a reverse proxy. A migration adds the `AAC 64k` and `AAC 128k` encoder profiles. Nothing changes for the other outputs.
 
-### 0.4.0 to 0.5.0
-
-The upgrade is done on air with `scripts/upgrade.sh 0.5.0` (or `--swarm <stack> 0.5.0`): the handover protocol has not changed, so the 0.5.0 engine of each station takes over from the 0.4.0 one without a gap. There is no migration, and the deployment files have not changed.
-
-A few things to know:
+The [live monitor](web.md#live-monitor):
 
 - **The live monitor needs the new engine:** an engine from before it answers `WatchMonitor` with *unimplemented*, and the monitor says the engine is too old until it is upgraded too. Upgrade the engines with the API, as `scripts/upgrade.sh` does.
 - **Building from source** needs CMake (`cmake` on Debian) where the API is built: the API carries its own Opus encoder for the [live monitor](web.md#live-monitor). Nothing changes for the published images.
