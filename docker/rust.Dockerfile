@@ -51,7 +51,7 @@ USER root
 RUN apt-get update \
     && apt-get install -y --no-install-recommends libavcodec61 libavformat61 libswresample5 \
     && rm -rf /var/lib/apt/lists/*
-RUN mkdir -p /var/lib/heron/engine /var/lib/heron/fallback /run/heron/relay \
+RUN mkdir -p /var/lib/heron/engine /var/lib/heron/fallback /var/lib/heron/hls /run/heron/relay \
     && chown -R heron:heron /var/lib/heron /run/heron
 USER heron
 COPY --from=builder /out/heron-engine /usr/local/bin/heron-engine

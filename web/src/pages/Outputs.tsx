@@ -48,7 +48,7 @@ const KINDS: { value: Kind; label: () => string; available: boolean }[] = [
   { value: "icecast", label: () => "Icecast", available: true },
   { value: "shoutcast_v1", label: () => "Shoutcast v1", available: false },
   { value: "shoutcast_v2", label: () => "Shoutcast v2", available: false },
-  { value: "hls", label: () => "HLS", available: false },
+  { value: "hls", label: () => "HLS", available: true },
   { value: "file", label: () => t("outputs.kind.file"), available: false },
   { value: "pipe", label: () => t("outputs.kind.pipe"), available: false },
 ];
@@ -125,6 +125,7 @@ export function Outputs() {
             kind: output.kind,
             server_id: output.server_id ?? null,
             encoder_profile_id: output.encoder_profile_id,
+            extra_encoder_profile_ids: output.extra_encoder_profile_ids,
             config: output.config,
             details: output.details,
             metadata_enabled: output.metadata_enabled,
@@ -188,8 +189,11 @@ export function Outputs() {
                       <td className="hide-narrow">
                         <div>{serverName(output.server_id) ?? "–"}</div>
                         {typeof config.mount === "string" && <div className="mono small muted">{config.mount}</div>}
+                        {typeof config.folder === "string" && <div className="mono small muted">{config.folder}</div>}
                       </td>
-                      <td className="hide-narrow">{profileName(output.encoder_profile_id)}</td>
+                      <td className="hide-narrow">
+                        {[output.encoder_profile_id, ...output.extra_encoder_profile_ids].map(profileName).join(", ")}
+                      </td>
                       <td>
                         <OutputState status={status} />
                         {status?.state === "connected" && status.connected_since_unix_ms && (
@@ -203,7 +207,7 @@ export function Outputs() {
                         <td className="num">
                           <ListenerCount
                             now={listeners.data?.outputs.find((o) => o.output_id === output.id)}
-                            sessions={servers.data.find((s) => s.id === output.server_id)?.admin_password_set ?? false}
+                            sessions={output.kind === "hls" || (servers.data.find((s) => s.id === output.server_id)?.admin_password_set ?? false)}
                           />
                         </td>
                       )}
@@ -464,6 +468,12 @@ function SaveFooter({ form, onClose, busy }: Readonly<{ form: string; onClose: (
   );
 }
 
+/** The profiles an HLS output can have: players change bitrate between them. */
+const forHls = (profile: EncoderProfileView) => profile.encoder === "aac" && profile.sample_rate === 48_000;
+
+/** The profiles proposed for a new HLS output: low data, and the normal quality. */
+const HLS_PROFILES = ["AAC 128k", "AAC 64k"];
+
 /** Text of an optional string setting. */
 const text = (value: unknown) => (typeof value === "string" ? value : "");
 
@@ -489,6 +499,15 @@ function OutputDialog({
   );
   const [server, setServer] = useState(output?.server_id ?? masters[0]?.id ?? 0);
   const [mount, setMount] = useState(text(initial.mount) || "/live");
+  const [folder, setFolder] = useState(text(initial.folder));
+  const [segment, setSegment] = useState(typeof initial.segment_s === "number" ? initial.segment_s : 6);
+  const [segments, setSegments] = useState(typeof initial.playlist_segments === "number" ? initial.playlist_segments : 10);
+  const hlsProfiles = profiles.filter(forHls);
+  const [bitrates, setBitrates] = useState<number[]>(
+    output?.kind === "hls"
+      ? [output.encoder_profile_id, ...output.extra_encoder_profile_ids]
+      : hlsProfiles.filter((p) => HLS_PROFILES.includes(p.name)).map((p) => p.id),
+  );
   const [enabled, setEnabled] = useState(output?.enabled ?? true);
   const [metadata, setMetadata] = useState(output?.metadata_enabled ?? true);
   const own = output?.details ?? {};
@@ -506,12 +525,19 @@ function OutputDialog({
   const save = useAction(
     () => {
       const icecast = kind === "icecast";
+      const hls = kind === "hls";
+      const [first = 0, ...extra] = bitrates;
+      let config: unknown;
+      if (icecast) config = { mount };
+      else if (hls) config = { folder, segment_s: segment, playlist_segments: segments };
+      else config = JSON.parse(json);
       const input = {
         name,
         kind,
         server_id: icecast ? server : null,
-        encoder_profile_id: profile,
-        config: (icecast ? { mount } : JSON.parse(json)) as Record<string, never>,
+        encoder_profile_id: hls ? first : profile,
+        extra_encoder_profile_ids: hls ? extra : [],
+        config: config as Record<string, never>,
         details: icecast ? overridesFrom(details, listed) : {},
         enabled,
         metadata_enabled: metadata,
@@ -529,7 +555,7 @@ function OutputDialog({
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (kind !== "icecast") {
+    if (kind !== "icecast" && kind !== "hls") {
       try {
         JSON.parse(json);
         setJsonError(null);
@@ -558,7 +584,7 @@ function OutputDialog({
       open
       wide
       onClose={onClose}
-      footer={<SaveFooter form="output-form" onClose={onClose} busy={save.isPending} />}
+      footer={<SaveFooter form="output-form" onClose={onClose} busy={save.isPending || (kind === "hls" && bitrates.length === 0)} />}
     >
       <form id="output-form" className="stack" onSubmit={submit}>
         <div className="form-grid">
@@ -574,15 +600,17 @@ function OutputDialog({
               ))}
             </select>
           </Field>
-          <Field label={t("outputs.profile")}>
-            <select className="input" value={profile} onChange={(e) => setProfile(Number(e.target.value))}>
-              {profiles.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          </Field>
+          {kind !== "hls" && (
+            <Field label={t("outputs.profile")}>
+              <select className="input" value={profile} onChange={(e) => setProfile(Number(e.target.value))}>
+                {profiles.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          )}
         </div>
         <div className="row">
           <label className="check">
@@ -593,7 +621,50 @@ function OutputDialog({
             {t("outputs.metadata")}
           </label>
         </div>
-        {kind === "icecast" ? (
+        {kind === "hls" && (
+          <>
+            <fieldset>
+              <legend>{t("outputs.hlsBitrates")}</legend>
+              <p className="muted small" style={{ marginTop: 0 }}>
+                {t("outputs.hlsBitratesHelp")}
+              </p>
+              <div className="row" style={{ flexWrap: "wrap" }}>
+                {hlsProfiles.map((p) => (
+                  <label key={p.id} className="check">
+                    <input
+                      type="checkbox"
+                      checked={bitrates.includes(p.id)}
+                      onChange={(e) =>
+                        setBitrates((ids) => (e.target.checked ? [...ids, p.id] : ids.filter((id) => id !== p.id)))
+                      }
+                    />{" "}
+                    {p.name}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+            <div className="form-grid">
+              <Field label={t("outputs.hlsFolder")} hint={t("outputs.hlsFolderHint")}>
+                <input
+                  className="input"
+                  value={folder}
+                  onChange={(e) => setFolder(e.target.value)}
+                  required
+                  maxLength={64}
+                  placeholder="main"
+                  pattern="[a-z0-9\-]+"
+                />
+              </Field>
+              <Field label={t("outputs.hlsSegment")} hint={t("outputs.hlsSegmentHint")}>
+                <NumberInput value={segment} onChange={setSegment} min={2} max={10} />
+              </Field>
+              <Field label={t("outputs.hlsSegments")}>
+                <NumberInput value={segments} onChange={setSegments} min={3} max={60} />
+              </Field>
+            </div>
+          </>
+        )}
+        {kind === "icecast" && (
           <>
             {masters.length === 0 && <Banner kind="warn">{t("outputs.noServerYet")}</Banner>}
             <div className="form-grid">
@@ -636,7 +707,8 @@ function OutputDialog({
               </div>
             </fieldset>
           </>
-        ) : (
+        )}
+        {kind !== "icecast" && kind !== "hls" && (
           <Field label={t("outputs.json")} hint={t("outputs.jsonHint")}>
             <textarea className="input" value={json} onChange={(e) => setJson(e.target.value)} rows={8} />
           </Field>

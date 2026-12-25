@@ -103,6 +103,7 @@ fn output(id: u64, profile: u64, port: u16) -> OutputConfig {
         name: format!("icecast-{id}"),
         kind: OutputKind::Icecast,
         encoder_profile_id: profile,
+        extra_encoder_profile_ids: Vec::new(),
         config: serde_json::json!({
             "host": "127.0.0.1",
             "port": port,

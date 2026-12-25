@@ -16,6 +16,7 @@ use std::time::Duration;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample, StreamConfig};
 use heron_dsp::StreamResampler;
+use heron_outputs::pipeline::Block;
 
 use crate::mixer::{CHANNELS, SAMPLE_RATE};
 
@@ -42,7 +43,7 @@ pub struct Monitor {
 impl Monitor {
     /// Starts playing `master` (interleaved stereo at 48 kHz) on the default
     /// sound card.
-    pub fn start(master: Receiver<Arc<[f32]>>) -> Result<Self, MonitorError> {
+    pub fn start(master: Receiver<Block>) -> Result<Self, MonitorError> {
         let stop = Arc::new(AtomicBool::new(false));
         let thread_stop = Arc::clone(&stop);
         let (ready_tx, ready_rx) = std::sync::mpsc::channel();
@@ -161,15 +162,19 @@ impl Feeder {
         })
     }
 
-    fn run(&mut self, master: &Receiver<Arc<[f32]>>, stop: &AtomicBool) {
+    fn run(&mut self, master: &Receiver<Block>, stop: &AtomicBool) {
         while !stop.load(Ordering::Relaxed) {
-            let pcm = match master.recv_timeout(Duration::from_millis(100)) {
-                Ok(pcm) => pcm,
+            let block = match master.recv_timeout(Duration::from_millis(100)) {
+                Ok(block) => block,
                 Err(RecvTimeoutError::Timeout) => continue,
                 Err(RecvTimeoutError::Disconnected) => break,
             };
             self.resampled.clear();
-            if self.resampler.process(&pcm, &mut self.resampled).is_err() {
+            if self
+                .resampler
+                .process(&block.audio, &mut self.resampled)
+                .is_err()
+            {
                 continue;
             }
             for frame in self.resampled.as_chunks::<CHANNELS>().0 {

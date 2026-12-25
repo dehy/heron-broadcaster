@@ -250,8 +250,7 @@ async fn simulated_listeners_are_counted() {
     let other = add_output(&pool, "Other", port, "/other", None).await;
     // Wrong admin credentials: listener counts only, and the error said.
     let refused = add_output(&pool, "Refused", port, "/none", Some("wrong")).await;
-    // Not read: HLS has no server to ask, a disabled output, settings the
-    // engine would refuse.
+    // Not read: a disabled output, settings the engine would refuse.
     let off = add_output(&pool, "Off", port, "/live", Some("pw")).await;
     sqlx::query("UPDATE outputs SET enabled = FALSE WHERE id = ?")
         .bind(off)
@@ -887,4 +886,111 @@ async fn relays_add_their_listeners_without_their_connections() {
         .unwrap();
     assert_eq!((figures.peak, figures.sessions), (Some(2), Some(2)));
     db.drop().await;
+}
+
+#[tokio::test]
+async fn hls_listeners_are_counted() {
+    const ONE: &str = "/main/128k/live.m3u8?s=00000000000000000000000000000001";
+    const ONE_LOW: &str = "/main/64k/live.m3u8?s=00000000000000000000000000000001";
+    const TWO: &str = "/main/64k/live.m3u8?s=00000000000000000000000000000002";
+    let Some(db) = ScratchDatabase::create().await else {
+        return;
+    };
+    let pool = db.pool.clone();
+    settings::save_for(
+        &pool,
+        1,
+        StationSettings::SETTINGS_NAME,
+        &StationSettings {
+            timezone: "UTC".to_owned(),
+            public_url: None,
+            gateway_url: None,
+        },
+    )
+    .await
+    .unwrap();
+    let output = sqlx::query(
+        "INSERT INTO outputs (station_id, name, kind, encoder_profile_id, config, enabled)
+         SELECT 1, 'HLS', 'hls', MIN(id), '{\"folder\": \"main\"}', TRUE FROM encoder_profiles",
+    )
+    .execute(&pool)
+    .await
+    .unwrap()
+    .last_insert_id();
+    let (day, _) = totals::day_bounds(date(2026, 10, 20), &TimeZone::UTC);
+    let at = |hour: i64, minute: i64, second: i64| {
+        day + hour * 3_600_000 + minute * MIN + second * 1_000
+    };
+    let home = "192.0.2.1".parse().unwrap();
+    let mobile = "198.51.100.1".parse().unwrap();
+
+    // From 23:40 to 00:05, a report every 10 s: the first listener from
+    // 23:41, on mobile data and 64k from 23:50; the second from 23:45 to
+    // 23:55. heron-api restarts at 23:47, and heron-hls stops from 23:52 to
+    // 23:54.
+    let mut collector = Collector::new(pool.clone()).unwrap();
+    let mut gaps = Vec::new();
+    for minute in 40..65 {
+        for second in (0..60).step_by(10) {
+            let now = at(23, minute, second);
+            if second == 10 {
+                collector.poll(at(23, minute, 1)).await.unwrap();
+                let last = collector.last();
+                assert_eq!(last.len(), 1);
+                assert!(last[0].servers.is_empty());
+                if last[0].listeners.is_none() {
+                    assert!(last[0].error.is_some());
+                    gaps.push(minute);
+                }
+            }
+            if (minute, second) == (46, 50) {
+                collector = Collector::new(pool.clone()).unwrap();
+            }
+            if (52..54).contains(&minute) {
+                continue;
+            }
+            collector.hls.report("/healthz", home, "Wget", now);
+            match minute {
+                41..50 => collector.hls.report(ONE, home, "Phone", now),
+                50.. => collector.hls.report(ONE_LOW, mobile, "Phone", now),
+                _ => {}
+            }
+            if (45..55).contains(&minute) {
+                collector.hls.report(TWO, home, "Browser", now);
+            }
+        }
+    }
+    assert_eq!(gaps, [40, 47, 53, 54]);
+
+    let sessions: Vec<(i64, i64, bool, String)> = sqlx::query_as(
+        "SELECT CAST(UNIX_TIMESTAMP(started_at) * 1000 AS SIGNED),
+                CAST(UNIX_TIMESTAMP(last_seen_at) * 1000 AS SIGNED),
+                ended_at IS NULL, CAST(day AS CHAR)
+         FROM listener_sessions WHERE output_id = ? ORDER BY started_at",
+    )
+    .bind(output)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    let day = |day: &str| day.to_owned();
+    assert_eq!(
+        sessions,
+        [
+            // One session through the change of bitrate, of network, the
+            // restart and the gap; split at midnight.
+            (at(23, 41, 0), at(24, 0, 0), false, day("2026-10-20")),
+            (at(23, 45, 0), at(23, 55, 1), false, day("2026-10-20")),
+            (at(24, 0, 0), at(24, 4, 1), true, day("2026-10-21")),
+        ]
+    );
+    let total = total(&pool, "2026-10-20", Some(output), None).await;
+    assert_eq!(
+        (
+            total.minutes,
+            total.peak,
+            total.sessions,
+            total.distinct_listeners
+        ),
+        (16, 2, Some(2), Some(2))
+    );
 }

@@ -36,6 +36,7 @@ Progress is tracked here: the status column below and the acceptance checklists 
 | M21 | [Review and MusicBrainz identifiers](m21-musicbrainz-ids.md) | M1b, M5b, M7 | In progress |
 | M22 | [Replacing a track's file](m22-replace-file.md) | M1b, M5e, M21 | In progress |
 | M23 | [New tracks](m23-new-tracks.md) | M5b, M5e, M7 | In progress |
+| M24 | [HLS](m24-hls.md) | M7b, M8, M11 (AAC-LC) | In progress |
 
 ## Dependency graph
 
@@ -48,7 +49,7 @@ M0 ─► M1 ─┬─► M1b ─► M21 (also after M5b, M7) ─► M22 (also a
                   │       │       └─► M5d
                   │       ├─► M6
                   │       ├─► M7 ─► M23 (also after M5b, M5e)
-                  │       ├─► M7b
+                  │       ├─► M7b ─► M24 (also after M8 and M11's AAC-LC)
                   │       ├─► M12 ─► M15
                   │       └─► M13 (also after M6, M7, M7b, M8) ─► M14
                   └─► M9 ─► M10 ─► M20 (also after M13)

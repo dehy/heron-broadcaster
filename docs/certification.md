@@ -152,6 +152,6 @@ Admins only, but `GET /settings/certification`:
 ## Limitations
 
 - Icecast only, like the stream servers. Shoutcast comes with its outputs ([M11](roadmap/m11-sinks-live-dj.md)).
-- HLS has no server session to log.
+- **HLS is not supported:** it has no server session to log. Listeners of [HLS](hls.md) outputs are in no export and no delivery, only in the [listener statistics](statistics.md). The *Certification* page warns about it.
 - No log shipper is built in: a remote server needs a web server to serve its log.
 - Deliveries go by FTPS only for now: no plain FTP (the logs hold personal data), no HTTPS upload until a body asks for one. **SFTP comes next**: the pure Rust SSH library Heron would use needs a newer version of a cryptography crate than the one the backups' encryption library (age) is built with, and the two cannot be in the same build. It comes once age is released with it.

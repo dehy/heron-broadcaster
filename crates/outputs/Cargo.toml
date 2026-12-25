@@ -15,6 +15,7 @@ bytes.workspace = true
 ffmpeg-next = { workspace = true, optional = true }
 heron-core.workspace = true
 heron-dsp.workspace = true
+jiff.workspace = true
 metrics.workspace = true
 # LAME (LGPL), built from source: nothing to install on the host.
 mp3lame-encoder.workspace = true
@@ -23,7 +24,7 @@ rtrb.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["io-util", "sync"] }
+tokio = { workspace = true, features = ["io-util", "rt", "sync", "time"] }
 tracing.workspace = true
 
 [dev-dependencies]

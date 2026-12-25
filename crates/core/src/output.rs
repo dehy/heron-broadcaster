@@ -53,12 +53,23 @@ pub struct OutputConfig {
     pub name: String,
     pub kind: OutputKind,
     pub encoder_profile_id: u64,
+    /// The other bitrates of an HLS output (`docs/hls.md`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extra_encoder_profile_ids: Vec<u64>,
     /// Sink settings (Icecast: host, port, mount, credentials…).
     pub config: serde_json::Value,
     #[serde(default = "enabled")]
     pub metadata_enabled: bool,
     #[serde(default = "enabled")]
     pub enabled: bool,
+}
+
+impl OutputConfig {
+    /// Every encoder profile the output uses.
+    pub fn encoder_profile_ids(&self) -> impl Iterator<Item = u64> + '_ {
+        std::iter::once(self.encoder_profile_id)
+            .chain(self.extra_encoder_profile_ids.iter().copied())
+    }
 }
 
 fn enabled() -> bool {

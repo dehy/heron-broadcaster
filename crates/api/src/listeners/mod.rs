@@ -8,6 +8,7 @@ pub mod audience;
 pub mod breakdown;
 pub mod collector;
 pub mod geoip;
+pub mod hls;
 mod icecast;
 mod sessions;
 mod several;

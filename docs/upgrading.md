@@ -252,6 +252,8 @@ docker compose cp heron-api:/var/lib/heron/covers/. data/covers/
 
 With Swarm, run `docker cp <heron-api container>:/var/lib/heron/covers/. data/covers/` on the API's node, and replace the volume with the folder in the stack file, in both services. The folder must belong to `HERON_LIBRARIAN_USER` (`chown -R` it if the copy was made as another user). Once the station shows its covers, remove the old volume (`docker volume rm <project>_covers`). A cover left behind shows the placeholder until the next scan or a restored configuration file brings it back ([Backups](backups.md)).
 
+**HLS outputs** ([HLS](hls.md)) need the new `docker-compose.yml`: the engine writes to a new `hls` volume (`HERON_HLS_DIR`), and the optional `heron-hls` service serves it. With Swarm, add the volume and the variable to the engine, and the service, to the stack file. Set `HERON_HLS_TOKEN` in `.env` (`openssl rand -hex 32`), for `heron-api` and `heron-hls`, to count their listeners, and `HERON_HLS_TRUSTED_PROXY` behind a reverse proxy. A migration adds the `AAC 64k` and `AAC 128k` encoder profiles. Nothing changes for the other outputs.
+
 ### 0.4.0 to 0.5.0
 
 The upgrade is done on air with `scripts/upgrade.sh 0.5.0` (or `--swarm <stack> 0.5.0`): the handover protocol has not changed, so the 0.5.0 engine of each station takes over from the 0.4.0 one without a gap. There is no migration, and the deployment files have not changed.

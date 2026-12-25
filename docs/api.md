@@ -257,6 +257,8 @@ Behind it, the gateway calls the API with `Authorization: Bearer <HERON_PUBLIC_T
 
 These routes accept only the gateway token, and the gateway token reaches nothing else: it is not a user's, and `HERON_PUBLIC_TOKEN` unset refuses it (`401`).
 
+`heron-hls` has a route and a token of its own: `POST /api/v1/hls/requests`, with `Authorization: Bearer <HERON_HLS_TOKEN>`, `X-Original-URI`, `X-Real-IP` and the player's `User-Agent`, reports a playlist request (`204`), which counts its listener ([HLS](hls.md#counting-listeners)).
+
 ## Likes
 
 Listeners' [likes](listener-interaction.md#likes) on the tracks played, per station (signed in; `404` while the `likes` module is off):

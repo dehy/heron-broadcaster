@@ -163,6 +163,7 @@ See [Encoders and outputs](outputs.md). The engine never reads these tables: the
 | `encoder_profiles` | id, name, encoder (mp3, aac, opus, vorbis, external_ffmpeg), bitrate_kbps, sample_rate, channels, options (JSON: VBR/CBR, ffmpeg binary path and arguments, …). A fresh install has `MP3 128k` |
 | `stream_servers` | id, station_id, name (unique on the station), kind (icecast), host, port, tls, source_username, source_password, admin_username, admin_password, public_url, relay_of (the master, for a relay), relay_mounts (JSON: the mounts a relay repeats, NULL for all), relay_subtract_one |
 | `outputs` | id, station_id, name, kind (icecast, shoutcast_v1, shoutcast_v2, hls, file, pipe), server_id (the stream server; kept from being deleted while used), encoder_profile_id, config (JSON: the sink's own settings: Icecast's mount, HLS directory and segment settings, …), details (JSON: the station details it overrides), metadata_enabled, enabled |
+| `output_extra_profiles` | output_id, encoder_profile_id: the bitrates of an [HLS](hls.md) output besides its `encoder_profile_id` |
 
 ## Listener statistics
 
@@ -222,6 +223,7 @@ webhooks 1──* webhook_deliveries
 users 1──* sessions, api_tokens, user_webauthn, user_recovery_codes
 users 1──1 user_totp
 encoder_profiles 1──* outputs
+encoder_profiles *──* outputs            (output_extra_profiles: the other bitrates of an HLS output)
 stream_servers 1──* outputs
 stream_servers 1──* stream_servers   (relays, through relay_of)
 ```

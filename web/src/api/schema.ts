@@ -1689,6 +1689,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/hls/requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A request `heron-hls` served: a playlist's, which counts its listener, or
+         *     its health check. Only with `HERON_HLS_TOKEN`.
+         */
+        post: operations["report"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/labels": {
         parameters: {
             query?: never;
@@ -2729,8 +2749,8 @@ export interface paths {
         put?: never;
         /**
          * Copies an output: the same server, profile and details, its name
-         *     followed by `(copy)`, its mount by `-copy`, and disabled, so that two
-         *     outputs never send to one mount. Admins only.
+         *     followed by `(copy)`, its mount or folder by `-copy`, and disabled, so
+         *     that two outputs never send to one mount. Admins only.
          */
         post: operations["duplicate_output"];
         delete?: never;
@@ -4921,8 +4941,8 @@ export interface paths {
         put?: never;
         /**
          * Copies an output: the same server, profile and details, its name
-         *     followed by `(copy)`, its mount by `-copy`, and disabled, so that two
-         *     outputs never send to one mount. Admins only.
+         *     followed by `(copy)`, its mount or folder by `-copy`, and disabled, so
+         *     that two outputs never send to one mount. Admins only.
          */
         post: operations["duplicate_output_on_station"];
         delete?: never;
@@ -11226,8 +11246,8 @@ export interface components {
         OutputConnection: "stopped" | "connecting" | "connected" | "reconnecting";
         OutputInput: {
             /**
-             * @description Its own settings: Icecast's `mount`. Credentials left out keep
-             *     their stored value.
+             * @description Its own settings: Icecast's `mount`; HLS's `folder`, `segment_s` and
+             *     `playlist_segments`. Credentials left out keep their stored value.
              */
             config: Record<string, never>;
             /**
@@ -11238,6 +11258,8 @@ export interface components {
             enabled?: boolean;
             /** Format: int64 */
             encoder_profile_id: number;
+            /** @description The other bitrates, for HLS only. */
+            extra_encoder_profile_ids?: number[];
             kind: components["schemas"]["OutputKind"];
             metadata_enabled?: boolean;
             name: string;
@@ -11293,10 +11315,15 @@ export interface components {
             enabled: boolean;
             /** Format: int64 */
             encoder_profile_id: number;
+            /** @description An HLS output's other bitrates. */
+            extra_encoder_profile_ids: number[];
             /** Format: int64 */
             id: number;
             kind: components["schemas"]["OutputKind"];
-            /** @description Where listeners can play the stream (Icecast). */
+            /**
+             * @description Where listeners can play the stream (Icecast, and HLS once
+             *     `HERON_HLS_PUBLIC_URL` is set).
+             */
             listen_url?: string | null;
             metadata_enabled: boolean;
             name: string;
@@ -18719,6 +18746,36 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Play"][];
                 };
+            };
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    report: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The path and query requested */
+                "X-Original-URI": string;
+                /** @description The listener's address: never stored */
+                "X-Real-IP": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             "4XX": {
                 headers: {

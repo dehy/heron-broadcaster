@@ -59,6 +59,11 @@ pub struct AppState {
     /// The hash of the gateway token (`HERON_PUBLIC_TOKEN`), which only
     /// `heron-public` sends; none refuses the gateway.
     pub gateway_token: crate::gateway::GatewayToken,
+    /// The hash of the token `heron-hls` reports with (`HERON_HLS_TOKEN`).
+    pub hls_token: crate::gateway::GatewayToken,
+    /// Where listeners reach the HLS outputs' folders
+    /// (`HERON_HLS_PUBLIC_URL`).
+    pub hls_public_url: Option<Arc<str>>,
 }
 
 #[derive(OpenApi)]
@@ -170,6 +175,7 @@ fn api() -> OpenApiRouter<AppState> {
         .merge(crate::featured_artist::router())
         .merge(crate::certification::router())
         .merge(crate::gateway::router())
+        .merge(listeners::hls::router())
 }
 
 /// The OpenAPI document, as served.
