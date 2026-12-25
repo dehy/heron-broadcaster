@@ -17,7 +17,7 @@ The server is reached at its `host` and `port`, like the engine reaches it (`htt
 
 Without admin credentials, Heron still has the **concurrent listeners** of each minute, and from them the peak, the average and the listening hours. With them, it also has each listener's **sessions**, and from them the distinct listeners of a day, the number and length of sessions, the players, and the listeners who left during each track.
 
-Shoutcast v1 and v2 servers will be read the same way once their outputs exist ([M11](roadmap/m11-sinks-live-dj.md)). HLS has no server to ask: counting its listeners from the web server's access logs is left for later.
+Shoutcast v1 and v2 servers will be read the same way once their outputs exist ([M11](roadmap/m11-sinks-live-dj.md)). HLS has no server to ask: its listeners will be counted from their playlist requests ([HLS – Counting listeners](hls.md#counting-listeners), [M24](roadmap/m24-hls.md)).
 
 ### Gaps
 
@@ -226,7 +226,7 @@ See [Data model – Listener statistics](data-model.md#listener-statistics). Eve
 - A relay is recognized in the master's list by the address its `host` resolves to: give its address as the master sees it, or set `relay_subtract_one`.
 - A country is only as right as the GeoIP database: country-level free databases are right for most addresses, less for mobile networks and VPNs.
 - The device and player come from what the player says it is; some say nothing useful (*Other*).
-- Only Icecast for now: Shoutcast with its outputs ([M11](roadmap/m11-sinks-live-dj.md)), HLS later.
+- Only Icecast for now: Shoutcast with its outputs ([M11](roadmap/m11-sinks-live-dj.md)), HLS with [M24](roadmap/m24-hls.md).
 - A minute's sample is the count at the moment of the request: a listener who stays less than a minute may be missed by the concurrent counts (sessions still see them, with admin credentials, when their connection lasts across a request).
 - Statistics start when the API first reads the server; nothing is recovered for the time the API was down.
 - Several stations are added up in the first station's time zone ([Several stations](#several-stations)): stations in other time zones are added up by date.

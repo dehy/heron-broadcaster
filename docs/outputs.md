@@ -94,12 +94,12 @@ A fresh install creates two encoder profiles, so a new station only has to enter
 | Profile | Encoder | Mode | Bitrate | Sample rate | Channels | Default for |
 |---|---|---|---|---|---|---|
 | `MP3 128k` | MP3 (LAME) | CBR | 128 kbps | 44.1 kHz | stereo | new Icecast / Shoutcast outputs |
-| `AAC 96k` | AAC-LC | CBR | 96 kbps | 48 kHz | stereo | new HLS outputs |
+| `AAC 96k` | AAC-LC | CBR | 96 kbps | 48 kHz | stereo | — |
 
 Why these:
 
 - **MP3 128 kbps** plays everywhere, including hardware internet radios, smart speakers and stream directories. CBR keeps the bitrate shown in directories accurate. 44.1 kHz is the rate these devices expect for MP3; resampling from the internal 48 kHz is cheap.
-- **AAC-LC 96 kbps** sounds about as good as MP3 128 kbps with 25 % less bandwidth, and is the codec HLS players expect. It stays at the internal 48 kHz.
+- **AAC-LC 96 kbps** sounds about as good as MP3 128 kbps with 25 % less bandwidth, and is the codec [HLS](hls.md) players expect. It stays at the internal 48 kHz.
 - **Opus** is not created by default: it is the most efficient codec, but some hardware players and stream directories still do not support it. Stations can add an Opus profile in one click.
 - No outputs are created by default: they need the station's own server address and credentials.
 
@@ -113,7 +113,7 @@ All sinks implement the `OutputSink` trait: they receive encoded frames and now-
 |---|---|
 | **Icecast** | Source client, metadata updates. First sink to be built. |
 | **Shoutcast v1/v2** | Source client, metadata updates. |
-| **HLS** | Segments the encoded stream (AAC-LC by default; MP3 also possible) and writes segments plus a rolling `.m3u8` playlist to a directory, to be served by any HTTP server or CDN. Configurable segment duration and playlist window. |
+| **HLS** | Segments and rolling playlists in one or more bitrates, written to a folder and served by a web server. See [HLS](hls.md) ([M24](roadmap/m24-hls.md)). |
 | **File recording** | Writes the encoded stream to files, with rotation. |
 | **Pipe** | Sends an encoded stream to an external process. |
 
@@ -205,4 +205,5 @@ When it pushes the outputs, the API keeps the engine's own settings of an output
 
 - [M2 – Engine core](roadmap/m2-engine-core.md): encoder/output model, multiple outputs, MP3 encoder, Icecast sink.
 - [M4 – API & control plane](roadmap/m4-api-control-plane.md): profiles and outputs stored in MariaDB, edited through the API and pushed to the engine.
-- [M11 – More encoders, sinks & live DJ](roadmap/m11-sinks-live-dj.md): AAC-LC, Opus, Vorbis, external FFmpeg encoder, HLS, Shoutcast, file recording, pipe.
+- [M11 – More encoders, sinks & live DJ](roadmap/m11-sinks-live-dj.md): AAC-LC, Opus, Vorbis, external FFmpeg encoder, Shoutcast, file recording, pipe.
+- [M24 – HLS](roadmap/m24-hls.md).

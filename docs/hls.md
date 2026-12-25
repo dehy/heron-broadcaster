@@ -1,0 +1,100 @@
+# HLS
+
+HLS (HTTP Live Streaming) is how phones, TVs and browsers listen best: the stream is cut into short files (**segments**), listed in a **playlist** the player reads again every few seconds. Nothing stays connected, so a listener keeps the stream when their network changes, and the player picks the bitrate.
+
+Planned in [M24](roadmap/m24-hls.md): **this page describes the design; it is not built yet.**
+
+```
+encoder AAC 64k  ──┐               ┌─ live.m3u8, live-64k.m3u8 (the bitrates)
+encoder AAC 128k ──┼─► HLS output ─┼─ 64k/live.m3u8  + segments      ──► hls volume
+encoder AAC 192k ──┘               └─ 128k/…, 192k/…                        │
+                                                                            ▼
+        heron-api (listener statistics) ◄── each playlist request ── heron-hls (nginx) ◄── players
+```
+
+## The output
+
+An HLS output has **one or more encoder profiles**, one per bitrate offered; other outputs have one. As elsewhere, a profile shared with another output is encoded once.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `folder` | required | The output's folder under `HERON_HLS_DIR`: lowercase letters, digits and `-`. Unique in the installation |
+| `encoder_profile_ids` | required | The bitrates: built-in AAC-LC profiles, all at 48 kHz with the same channels, each with its own bitrate |
+| `segment_s` | 6 | Longest segment, in seconds |
+| `playlist_segments` | 10 | Segments in the playlist |
+
+With the defaults, listeners are about 20 s behind the air.
+
+`HERON_HLS_DIR` is a deployment setting of the engine, never an API one: an output can write and delete only in its own folder there.
+
+A migration adds the `AAC 64k`, `AAC 128k` and `AAC 192k` profiles, the set proposed for a new HLS output.
+
+## The files
+
+| File | What it is |
+|---|---|
+| `<folder>/live.m3u8` | The address to give listeners: every bitrate |
+| `<folder>/live-64k.m3u8` | The same, limited to 64 kbps; one per bitrate but the highest, with the bitrates up to it ([Low data](#low-data)) |
+| `<folder>/64k/live.m3u8` | A bitrate's playlist |
+| `<folder>/64k/<number>.aac` | A segment |
+
+- **Segments are packed audio:** the encoder's ADTS frames, after an ID3 tag with the segment's timestamp. No container to write and no other library.
+- **All bitrates are cut together**, at the same positions of the programme: a player changes bitrate between two segments. Encoders start at different times, so the encoded audio carries its position in the programme.
+- **Files are written aside, then renamed:** a player never reads half a file. A segment is deleted some time after it leaves the playlist, once the slowest player is done with it.
+- **Segment numbers are never used twice**, so segments can be cached for good; playlists must not be.
+- **Turning off or deleting the output removes its files.** An engine that stops leaves them.
+
+## Now playing
+
+The artist and title are in the playlist (`EXT-X-DATERANGE`, with `X-TITLE` and `X-ARTIST`) and in each segment (ID3 `TIT2` and `TPE1`). Apple's player gives apps the first, hls.js both. A new segment starts when the title changes, so it changes when the listener hears it, not when the engine plays it.
+
+Tracks whose category type sends no metadata send none here either ([Metadata](outputs.md#metadata)).
+
+## Restarts and upgrades
+
+The output is not a connection: nothing is handed over but the files.
+
+- An engine that starts **reads the playlist left there**, goes on with its numbers and marks a discontinuity. Without a playlist, it numbers from the Unix time in seconds, which is always past the numbers used before.
+- On a [handover](handover.md), the old engine writes its last segment, short, before the new one starts its outputs.
+- Timestamps wrap every 26.5 hours (33 bits at 90 kHz), which players expect.
+- A disk that is slow or full loses this output's audio only, like a slow stream server.
+
+## Serving the files
+
+`heron-hls`, a stock nginx with Heron's configuration, serves the `hls` volume, read-only. It is optional: the `hls` Compose profile. The engine never serves listeners, and listeners never reach `heron-web`.
+
+It allows any website to play the stream (CORS), keeps segments cacheable and playlists not. A CDN in front may cache the segments; **playlists must come from `heron-hls`**, or their listeners are not counted.
+
+## Low data
+
+The player limits the bitrate: only it knows the network, and what the listener asked for. Without a limit, players take the highest bitrate the connection carries, on mobile data too.
+
+| Player | By itself | When the listener asks |
+|---|---|---|
+| iOS, tvOS (AVPlayer) | `preferredPeakBitRateForExpensiveNetworks`; Low Data Mode through the network path (`isConstrained`) | `preferredPeakBitRate` |
+| Android, Android TV (ExoPlayer) | On a metered network, the maximum audio bitrate | The same |
+| Web (hls.js) | Not possible: browsers do not reliably say which network they use | `autoLevelCapping`, then drop what is already buffered |
+| Any other, Safari's own player included | | `live-64k.m3u8` |
+
+The player apps are not part of Heron.
+
+## Counting listeners
+
+HLS has no connection to count. A player reads its playlist again every few seconds for as long as it plays, so those requests are the session:
+
+1. `heron-hls` adds a random **session ID** to the links of `live.m3u8` each time it serves it: `64k/live.m3u8?s=<id>`. It works in any player, and the ID stays the same when the bitrate changes.
+2. It **reports each playlist request** to `heron-api` (nginx's `mirror`), with the ID, the address and the player, authenticated by `HERON_HLS_TOKEN`. The listener's answer does not depend on it: with the API stopped, playlists are still served, and the time is a [gap](statistics.md#gaps).
+3. `heron-api` keeps the sessions **in memory** and, once a minute, gives those seen lately to the [listener statistics](statistics.md), like the listener list of an Icecast server.
+
+No access log is written: it would grow by gigabytes a day and hold addresses. The addresses follow the statistics' [privacy rules](statistics.md#privacy): used for the listener key and the country, never stored.
+
+- A bitrate's playlist opened directly has no session ID: its listeners are told apart by address and player.
+- Many mobile listeners share an address: **distinct listeners** are undercounted there. Concurrent listeners, sessions and listening hours are not.
+- Behind a reverse proxy, `heron-hls` must be told which addresses to trust for the listener's own.
+
+**[Audience certification](certification.md) does not support HLS.**
+
+## Limitations
+
+- Built-in AAC-LC only. HE-AAC goes through the external FFmpeg encoder, which loses the position in the programme. Opus needs another container (fMP4).
+- No low-latency HLS, no upload to an object store, no replay of past hours.
