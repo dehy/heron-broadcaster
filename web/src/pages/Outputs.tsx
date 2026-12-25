@@ -207,7 +207,7 @@ export function Outputs() {
                         <td className="num">
                           <ListenerCount
                             now={listeners.data?.outputs.find((o) => o.output_id === output.id)}
-                            sessions={servers.data.find((s) => s.id === output.server_id)?.admin_password_set ?? false}
+                            sessions={output.kind === "hls" || (servers.data.find((s) => s.id === output.server_id)?.admin_password_set ?? false)}
                           />
                         </td>
                       )}

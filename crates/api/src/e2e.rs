@@ -32,6 +32,7 @@ mod never_off_air;
 const TRACK_SECONDS: f64 = 3.0;
 /// The gateway token the test API accepts.
 const GATEWAY_TOKEN: &str = "test-gateway-token";
+const HLS_TOKEN: &str = "test-hls-token";
 /// The password of the users the tests create, and of a second one for a user who changes it.
 const USER_PASSWORD: &str = "correct horse";
 const HOST_PASSWORD: &str = "morning show";
@@ -204,6 +205,7 @@ impl Station {
             ])),
             two_factor: Default::default(),
             gateway_token: crate::gateway::token_from(Some(GATEWAY_TOKEN)),
+            hls_token: crate::gateway::token_from(Some(HLS_TOKEN)),
             hls_public_url: Some("https://hls.example.org/".into()),
         };
         let http = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -2176,6 +2178,38 @@ async fn queued_tracks_follow_the_library() {
     )
     .await;
     station.stop().await;
+}
+
+/// Only `HERON_HLS_TOKEN` opens the route, and it opens nothing else.
+#[tokio::test(flavor = "multi_thread")]
+async fn heron_hls_reports_with_its_token() {
+    let Some(station) = Station::start().await else {
+        return;
+    };
+    let mut client = station.client();
+    for (token, address, expected) in [
+        (None, "192.0.2.1", StatusCode::UNAUTHORIZED),
+        (Some(GATEWAY_TOKEN), "192.0.2.1", StatusCode::UNAUTHORIZED),
+        (Some(HLS_TOKEN), "unknown", StatusCode::BAD_REQUEST),
+        (Some(HLS_TOKEN), "2001:db8::1", StatusCode::NO_CONTENT),
+    ] {
+        let mut request = client
+            .http
+            .post(format!("{}/hls/requests", client.base))
+            .header("x-original-uri", "/main/64k/live.m3u8")
+            .header("x-real-ip", address);
+        if let Some(token) = token {
+            request = request.bearer_auth(token);
+        }
+        assert_eq!(
+            request.send().await.unwrap().status(),
+            expected,
+            "{token:?}"
+        );
+    }
+    client.bearer = Some(HLS_TOKEN.to_owned());
+    let (status, _) = client.request(Method::GET, "/gateway/state", None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
 
 /// An HLS output in two bitrates: checked, pushed whole, duplicated to

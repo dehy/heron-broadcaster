@@ -332,6 +332,7 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
     )));
     let public_token = std::env::var("HERON_PUBLIC_TOKEN").ok();
     let gateway_token = gateway::token_from(public_token.as_deref());
+    let hls_token = gateway::token_from(std::env::var("HERON_HLS_TOKEN").ok().as_deref());
     // Empty in the Compose file when unset.
     let hls_public_url: Option<Arc<str>> = std::env::var("HERON_HLS_PUBLIC_URL")
         .ok()
@@ -387,6 +388,7 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
                 "HERON_PUBLIC_TOKEN",
                 gateway_token.is_some().then_some("set"),
             ),
+            ConfigItem::secret("HERON_HLS_TOKEN", hls_token.is_some().then_some("set")),
             ConfigItem::text(
                 "HERON_HLS_PUBLIC_URL",
                 hls_public_url.as_deref().unwrap_or_default(),
@@ -412,6 +414,7 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
         about: Arc::new(about),
         two_factor: Default::default(),
         gateway_token,
+        hls_token,
         hls_public_url,
     };
     let router = app::router(state).merge(heron_service::ops_router(SERVICE, metrics, health));

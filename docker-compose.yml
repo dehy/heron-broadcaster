@@ -85,6 +85,9 @@ services:
       # The token heron-public sends; the gateway routes refuse it when
       # empty (docs/listener-interaction.md).
       HERON_PUBLIC_TOKEN: ${HERON_PUBLIC_TOKEN:-}
+      # The token heron-hls reports the HLS listeners with; they are not
+      # counted when it is empty (docs/hls.md#counting-listeners).
+      HERON_HLS_TOKEN: ${HERON_HLS_TOKEN:-}
       # Where listeners reach heron-hls, for the Listen links (docs/hls.md).
       HERON_HLS_PUBLIC_URL: ${HERON_HLS_PUBLIC_URL:-}
     volumes:
@@ -300,8 +303,13 @@ services:
     image: nginx:1.31-alpine
     restart: unless-stopped
     cpu_shares: 1024
+    environment:
+      HERON_HLS_TOKEN: ${HERON_HLS_TOKEN:-}
+      HERON_HLS_TRUSTED_PROXY: ${HERON_HLS_TRUSTED_PROXY:-127.0.0.1}
+      # Only these are replaced in the configuration, not nginx's own.
+      NGINX_ENVSUBST_FILTER: ^HERON_
     volumes:
-      - ./docker/hls/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./docker/hls/nginx.conf:/etc/nginx/templates/default.conf.template:ro
       - hls:/hls:ro
     ports:
       - "${HERON_HLS_PORT:-8002}:80"

@@ -4675,6 +4675,47 @@
         }
       }
     },
+    "/api/v1/hls/requests": {
+      "post": {
+        "tags": [
+          "gateway"
+        ],
+        "summary": "A request `heron-hls` served: a playlist's, which counts its listener, or\nits health check. Only with `HERON_HLS_TOKEN`.",
+        "operationId": "report",
+        "parameters": [
+          {
+            "name": "X-Original-URI",
+            "in": "header",
+            "description": "The path and query requested",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Real-IP",
+            "in": "header",
+            "description": "The listener's address: never stored",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/labels": {
       "get": {
         "tags": [

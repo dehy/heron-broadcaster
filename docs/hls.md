@@ -2,7 +2,7 @@
 
 HLS (HTTP Live Streaming) is how phones, TVs and browsers listen best: the stream is cut into short files (**segments**), listed in a **playlist** the player reads again every few seconds. Nothing stays connected, so a listener keeps the stream when their network changes, and the player picks the bitrate.
 
-Being built in [M24](roadmap/m24-hls.md): **counting the listeners is not built yet**, nor the session IDs in the links.
+Built in [M24](roadmap/m24-hls.md).
 
 ```
 encoder AAC 64k  ──┐               ┌─ live.m3u8, live-64k.m3u8 (the bitrates)
@@ -87,14 +87,19 @@ The player apps are not part of Heron.
 HLS has no connection to count. A player reads its playlist again every few seconds for as long as it plays, so those requests are the session:
 
 1. `heron-hls` adds a random **session ID** to the links of `live.m3u8` each time it serves it: `64k/live.m3u8?s=<id>`. It works in any player, and the ID stays the same when the bitrate changes.
-2. It **reports each playlist request** to `heron-api` (nginx's `mirror`), with the ID, the address and the player, authenticated by `HERON_HLS_TOKEN`. The listener's answer does not depend on it: with the API stopped, playlists are still served, and the time is a [gap](statistics.md#gaps).
-3. `heron-api` keeps the sessions **in memory** and, once a minute, gives those seen lately to the [listener statistics](statistics.md), like the listener list of an Icecast server.
+2. It **reports each playlist request** to `heron-api` (nginx's `mirror`), with the ID, the address and the player, authenticated by `HERON_HLS_TOKEN`. With the API stopped, playlists are still served (a player's next request waits up to 0.3 s), and the time is a [gap](statistics.md#gaps).
+3. `heron-api` keeps the sessions **in memory** and, once a minute, gives those who read their playlist in the last 30 seconds to the [listener statistics](statistics.md), like the listener list of an Icecast server.
 
-No access log is written: it would grow by gigabytes a day and hold addresses. The addresses follow the statistics' [privacy rules](statistics.md#privacy): used for the listener key and the country, never stored.
+**To turn it on,** set `HERON_HLS_TOKEN` to a long random string (`openssl rand -hex 32`), the same for `heron-api` and `heron-hls`.
+
+`heron-hls` also reports its own health check, every 10 seconds. Without any report for 30 seconds (it is stopped, or has another token), the output's listeners are **unknown, a gap, not zero**, and the *Outputs* page says why. So are the first 30 seconds after `heron-api` or `heron-hls` starts, until every player has been heard from; listeners who go on through the gap keep their session.
+
+No access log is written: it would grow by gigabytes a day and hold addresses. The addresses follow the statistics' [privacy rules](statistics.md#privacy): used for the listener key and the country, never written; they stay in memory for about two minutes after the listener's last request.
 
 - A bitrate's playlist opened directly has no session ID: its listeners are told apart by address and player.
 - Many mobile listeners share an address: **distinct listeners** are undercounted there. Concurrent listeners, sessions and listening hours are not.
-- Behind a reverse proxy, `heron-hls` must be told which addresses to trust for the listener's own.
+- Behind a reverse proxy, set `HERON_HLS_TRUSTED_PROXY` to the address or network (CIDR) it connects from: the listener's address is then the one in its `X-Forwarded-For`. Without it, every listener has the proxy's address: they are still counted, but distinct listeners and countries are wrong.
+- Anyone can read a playlist without playing it, and so be counted, as anyone can open connections to an Icecast server. At most 200,000 players are followed at once.
 
 **[Audience certification](certification.md) does not support HLS.**
 

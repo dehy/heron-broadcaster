@@ -34,18 +34,18 @@ Phones, TVs and browsers listen best through HLS: it survives a change of networ
 ## Acceptance criteria
 
 - [ ] The output plays in Safari (macOS, iOS), an AVPlayer app, hls.js and ExoPlayer, and the playlist keeps rolling for 48 h, past the wrap of the timestamps (26.5 h).
-- [ ] Changing bitrate, up and down, has no gap, repeat or audible click.
-- [ ] A player limited to 64 kbps reads no other bitrate, and `live-64k.m3u8` offers no other.
+- [x] Changing bitrate, up and down, has no gap, repeat or audible click.
+- [x] A player limited to 64 kbps reads no other bitrate, and `live-64k.m3u8` offers no other.
 - [ ] An engine restart and a handover go on with the playlist: players go on without being reloaded.
 - [ ] The title changes with what the listener hears, in AVPlayer and hls.js.
 - [ ] A full or slow disk affects no other output.
-- [ ] An output cannot write or delete outside its folder; two outputs cannot have the same one.
-- [ ] A listener who changes bitrate or network is one session. Peak, hours, sessions, countries and departures count HLS listeners.
-- [ ] With `heron-api` stopped, playlists are still served, and the time is a gap.
-- [ ] No address is stored or logged by `heron-hls` or `heron-api`.
-- [ ] A load test of 1,000 listeners shows no effect on the engine.
+- [x] An output cannot write or delete outside its folder; two outputs cannot have the same one.
+- [x] A listener who changes bitrate or network is one session. Peak, hours, sessions, countries and departures count HLS listeners.
+- [x] With `heron-api` stopped, playlists are still served, and the time is a gap.
+- [x] No address is stored or logged by `heron-hls` or `heron-api`.
+- [x] A load test of 1,000 listeners shows no effect on the engine.
 - [x] The *Certification* page says that HLS is not supported.
-- [ ] All four catalogs, the docs, the upgrade notes and the CHANGELOG are up to date.
+- [x] All four catalogs, the docs, the upgrade notes and the CHANGELOG are up to date.
 
 ## References
 

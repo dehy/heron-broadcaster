@@ -17,7 +17,9 @@ The server is reached at its `host` and `port`, like the engine reaches it (`htt
 
 Without admin credentials, Heron still has the **concurrent listeners** of each minute, and from them the peak, the average and the listening hours. With them, it also has each listener's **sessions**, and from them the distinct listeners of a day, the number and length of sessions, the players, and the listeners who left during each track.
 
-Shoutcast v1 and v2 servers will be read the same way once their outputs exist ([M11](roadmap/m11-sinks-live-dj.md)). HLS has no server to ask: its listeners will be counted from their playlist requests ([HLS – Counting listeners](hls.md#counting-listeners), [M24](roadmap/m24-hls.md)).
+Shoutcast v1 and v2 servers will be read the same way once their outputs exist ([M11](roadmap/m11-sinks-live-dj.md)).
+
+**HLS outputs** have no server to ask: `heron-hls` reports each playlist request, and a player that read its playlist in the last 30 seconds is listening ([HLS – Counting listeners](hls.md#counting-listeners)). They have all the measures below, without admin credentials, for the output and the station; not per server, as they have none.
 
 ### Gaps
 
@@ -139,7 +141,7 @@ Countries, devices and players are each shown with their **share of the listener
 
 ## Privacy
 
-- **IP addresses are never stored**, not even for a minute. A listener is identified by a **listener key**: a BLAKE3 hash of their address and player, keyed with a random **daily key**. The daily key is kept in the database while its day can still get sessions, then deleted, so keys of different days cannot be linked, and a key cannot be traced back to an address by hashing every possible one.
+- **IP addresses are never stored.** Those of HLS listeners stay in the API's memory while they listen and about two minutes after; the others are only read. A listener is identified by a **listener key**: a BLAKE3 hash of their address and player, keyed with a random **daily key**. The daily key is kept in the database while its day can still get sessions, then deleted, so keys of different days cannot be linked, and a key cannot be traced back to an address by hashing every possible one.
 - The player (user agent) is stored with each session: it tells which apps and devices listen. **No address and no full user agent leaves the API:** the statistics routes give the device and the player family, never the user agent.
 - With a GeoIP database, the session keeps its **country code only**, looked up when it starts; the address is used for the lookup and forgotten, like for the listener key.
 - Countries with fewer than 5 listeners on every day of the period are shown as **Other** ([Shares](#shares)); devices and players are not grouped.
@@ -226,7 +228,7 @@ See [Data model – Listener statistics](data-model.md#listener-statistics). Eve
 - A relay is recognized in the master's list by the address its `host` resolves to: give its address as the master sees it, or set `relay_subtract_one`.
 - A country is only as right as the GeoIP database: country-level free databases are right for most addresses, less for mobile networks and VPNs.
 - The device and player come from what the player says it is; some say nothing useful (*Other*).
-- Only Icecast for now: Shoutcast with its outputs ([M11](roadmap/m11-sinks-live-dj.md)), HLS with [M24](roadmap/m24-hls.md).
+- Only Icecast and HLS for now: Shoutcast with its outputs ([M11](roadmap/m11-sinks-live-dj.md)).
 - A minute's sample is the count at the moment of the request: a listener who stays less than a minute may be missed by the concurrent counts (sessions still see them, with admin credentials, when their connection lasts across a request).
 - Statistics start when the API first reads the server; nothing is recovered for the time the API was down.
 - Several stations are added up in the first station's time zone ([Several stations](#several-stations)): stations in other time zones are added up by date.

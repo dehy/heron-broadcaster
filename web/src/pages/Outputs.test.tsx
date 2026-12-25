@@ -59,7 +59,7 @@ const OUTPUT: OutputView = {
   status: null,
 };
 
-function show() {
+function show(answers: Parameters<typeof answer>[0] = {}) {
   chooseStation(1);
   answer({
     "GET /api/v1/stations/{id}/modules": { on: { medleys: true, cover_art: true, listener_statistics: true, webhooks: true } },
@@ -86,6 +86,7 @@ function show() {
     "POST /api/v1/stations/{station_id}/outputs/{id}/duplicate": { ...OUTPUT, id: 6, enabled: false },
     "PUT /api/v1/stations/{station_id}/outputs/{id}": OUTPUT,
     "POST /api/v1/stations/{station_id}/outputs": OUTPUT,
+    ...answers,
   });
   renderApp(<Outputs />);
 }
@@ -102,6 +103,19 @@ describe("Outputs", () => {
     expect(screen.getByText("https://relay:443")).toBeTruthy();
     // A server in use cannot be deleted.
     expect(screen.getAllByTitle(t("outputs.serverUsed"))).toHaveLength(1);
+  });
+
+  it("shows an HLS output's listeners, counted with their sessions", async () => {
+    show({
+      "GET /api/v1/stations/{station_id}/outputs": [{ ...OUTPUT, kind: "hls", server_id: null, config: { folder: "main" } }],
+      "GET /api/v1/stations/{station_id}/listeners/now": {
+        outputs: [{ output_id: OUTPUT.id, name: "HLS", listeners: 12, sampled_at_unix_ms: 0, sessions: true, error: null, servers: [] }],
+        total: 12,
+        servers: [],
+      },
+    });
+    const cell = (await screen.findByText("12")).closest("td") as HTMLElement;
+    expect(within(cell).getByText(t("outputs.withSessions"))).toBeTruthy();
   });
 
   it("adds an HLS output with the bitrates proposed", async () => {

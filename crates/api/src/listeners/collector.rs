@@ -4,7 +4,8 @@
 //! (its status page lists every mount) and each of its relays, a sample per
 //! output and server, sessions when the listener list can be read, then the
 //! day's totals. A relay's own connection to its master is left out of the
-//! master's count. A server that does not answer leaves a gap for its part;
+//! master's count. HLS outputs have no server: `heron-hls` reports their
+//! listeners (`hls`). A server that does not answer leaves a gap for its part;
 //! nothing here touches the engine. See `docs/statistics.md`.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -22,6 +23,7 @@ use tokio::task::JoinSet;
 use utoipa::ToSchema;
 
 use super::geoip::GeoIp;
+use super::hls::HlsListeners;
 use super::icecast::{self, Client, ReadError};
 use super::sessions::{self, Changes, Known, Seen};
 use super::totals::{self, Sample, Span, Total};
@@ -36,6 +38,9 @@ const POLL_OFFSET_MS: i64 = 1_000;
 const PURGE_INTERVAL_MS: i64 = 3_600_000;
 const USER_AGENT_CHARS: usize = 512;
 const ERROR_CHARS: usize = 300;
+/// Why an HLS output has no figures.
+const HLS_SILENT: &str =
+    "heron-hls does not report: is it running, with the HERON_HLS_TOKEN of heron-api?";
 const RESOLVE_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// A server's part of an output's listeners at the last minute: its
@@ -69,6 +74,25 @@ pub struct OutputListeners {
     pub servers: Vec<ServerPart>,
 }
 
+/// An HLS output to read.
+struct HlsTarget {
+    id: u64,
+    name: String,
+    folder: String,
+}
+
+/// The minute being recorded.
+struct Minute {
+    now_ms: i64,
+    start_ms: i64,
+    today: Date,
+    today_start: i64,
+    day_key: [u8; 32],
+}
+
+/// The `server_id` of an HLS output's samples and sessions.
+const NO_SERVER: u64 = 0;
+
 /// An output to read.
 struct Target {
     id: u64,
@@ -83,6 +107,8 @@ pub struct Collector {
     last: RwLock<Vec<OutputListeners>>,
     recompute: Notify,
     geoip: GeoIp,
+    /// The listeners of HLS outputs, as `heron-hls` reports them.
+    pub hls: HlsListeners,
 }
 
 fn now_ms() -> i64 {
@@ -210,6 +236,7 @@ impl Readings {
 /// (for the country of the sessions opened, only).
 fn seen_of<'l>(
     list: &'l [Client],
+    lasting_id: bool,
     day_key: &[u8; 32],
     now_ms: i64,
 ) -> (Vec<Seen>, HashMap<u64, &'l str>) {
@@ -223,6 +250,7 @@ fn seen_of<'l>(
                 - i64::try_from(client.connected_s)
                     .unwrap_or(i64::MAX / 2_000)
                     .saturating_mul(1_000),
+            lasting_id,
         })
         .collect();
     let addresses = list
@@ -233,7 +261,11 @@ fn seen_of<'l>(
 }
 
 /// An output's listeners, from its servers' parts.
-fn output_listeners(target: Target, parts: Vec<ServerPart>, minute_ms: i64) -> OutputListeners {
+fn output_listeners(
+    (output_id, name): (u64, String),
+    parts: Vec<ServerPart>,
+    minute_ms: i64,
+) -> OutputListeners {
     let read_parts: Vec<&ServerPart> = parts
         .iter()
         .filter(|part| part.listeners.is_some())
@@ -251,11 +283,11 @@ fn output_listeners(target: Target, parts: Vec<ServerPart>, minute_ms: i64) -> O
             })
         })
         .collect::<Vec<_>>();
-    metrics::gauge!("heron_listeners", "output" => target.name.clone())
+    metrics::gauge!("heron_listeners", "output" => name.clone())
         .set(listeners.map_or(f64::NAN, f64::from));
     OutputListeners {
-        output_id: target.id,
-        name: target.name,
+        output_id,
+        name,
         listeners,
         sampled_at_unix_ms: minute_ms,
         sessions: !read_parts.is_empty() && read_parts.iter().all(|part| part.sessions),
@@ -315,6 +347,7 @@ impl Collector {
             last: RwLock::new(Vec::new()),
             recompute: Notify::new(),
             geoip,
+            hls: HlsListeners::default(),
         }))
     }
 
@@ -393,14 +426,28 @@ impl Collector {
         Ok(every && !per_server)
     }
 
-    /// The enabled Icecast outputs of a station, and its servers.
-    async fn targets(&self, station_id: u64) -> ApiResult<(Vec<Target>, Vec<StoredServer>)> {
+    /// The enabled Icecast and HLS outputs of a station, and its servers.
+    async fn targets(
+        &self,
+        station_id: u64,
+    ) -> ApiResult<(Vec<Target>, Vec<HlsTarget>, Vec<StoredServer>)> {
         let mut connection = self.pool.acquire().await?;
         let outputs = crate::outputs::load_outputs(&mut connection, Some(station_id)).await?;
         let servers = crate::servers::load(&mut connection, Some(station_id)).await?;
+        let hls = outputs
+            .iter()
+            .filter(|output| output.enabled && output.kind == OutputKind::Hls)
+            .filter_map(|output| {
+                Some(HlsTarget {
+                    id: output.id,
+                    name: output.name.clone(),
+                    folder: output.config.get("folder")?.as_str()?.to_owned(),
+                })
+            })
+            .collect();
         let targets = outputs
             .into_iter()
-            // Shoutcast with its sinks (M11); HLS has no server to ask.
+            // Shoutcast with its sinks (M11).
             .filter(|output| output.enabled && output.kind == OutputKind::Icecast)
             .filter_map(|output| {
                 let mount = output.config.get("mount")?.as_str()?.to_owned();
@@ -417,7 +464,7 @@ impl Collector {
             })
             .filter(|target| target.mount.starts_with('/'))
             .collect();
-        Ok((targets, servers))
+        Ok((targets, hls, servers))
     }
 
     /// Reads a station's servers. Returns the station's day.
@@ -431,7 +478,7 @@ impl Collector {
         let station: StationSettings =
             settings::load_for(&self.pool, station_id, StationSettings::SETTINGS_NAME).await?;
         let tz = station.time_zone();
-        let (targets, servers) = self.targets(station_id).await?;
+        let (targets, hls, servers) = self.targets(station_id).await?;
         let masters: BTreeSet<u64> = targets.iter().map(|t| t.server_id).collect();
         let read: Vec<&StoredServer> = servers
             .iter()
@@ -500,7 +547,13 @@ impl Collector {
         let minute_ms = now_ms - now_ms.rem_euclid(MINUTE_MS);
         let today = totals::day_of(now_ms, &tz);
         let (today_start, _) = totals::day_bounds(today, &tz);
-        let day_key = self.day_key(today).await?;
+        let minute = Minute {
+            now_ms,
+            start_ms: minute_ms,
+            today,
+            today_start,
+            day_key: self.day_key(today).await?,
+        };
         let mut days = BTreeSet::from([today]);
         for target in targets {
             let Some(master) = read.iter().find(|server| server.id == target.server_id) else {
@@ -520,37 +573,40 @@ impl Collector {
                     continue;
                 };
                 part.listeners = Some(count);
-                if let Some(list) = list {
-                    part.sessions = true;
-                    let (seen, addresses) = seen_of(&list, &day_key, now_ms);
-                    let touched = self
-                        .track_sessions(
-                            (target.id, server.id),
-                            (&seen, &addresses),
-                            now_ms,
-                            today,
-                            today_start,
-                        )
-                        .await?;
-                    days.extend(touched);
-                }
-                sqlx::query(
-                    "INSERT INTO listener_samples (output_id, server_id, sampled_at, listeners,
-                                                   sessions)
-                     VALUES (?, ?, FROM_UNIXTIME(?), ?, ?)
-                     ON DUPLICATE KEY UPDATE listeners = VALUES(listeners),
-                                             sessions = VALUES(sessions)",
-                )
-                .bind(target.id)
-                .bind(server.id)
-                .bind(minute_ms / 1_000)
-                .bind(count)
-                .bind(part.sessions)
-                .execute(&self.pool)
-                .await?;
+                part.sessions = list.is_some();
+                days.extend(
+                    self.record((target.id, server.id), count, list.as_deref(), &minute)
+                        .await?,
+                );
                 parts.push(part);
             }
-            last.push(output_listeners(target, parts, minute_ms));
+            last.push(output_listeners((target.id, target.name), parts, minute_ms));
+        }
+        for target in hls {
+            let list = self.hls.listening(&target.folder, now_ms);
+            count_poll(list.is_some());
+            let count = list
+                .as_ref()
+                .map(|list| u32::try_from(list.len()).unwrap_or(u32::MAX));
+            if let Some(count) = count {
+                days.extend(
+                    self.record((target.id, NO_SERVER), count, list.as_deref(), &minute)
+                        .await?,
+                );
+            }
+            let part = ServerPart {
+                server_id: NO_SERVER,
+                name: String::new(),
+                relay_of: None,
+                listeners: count,
+                sessions: count.is_some(),
+                error: count.is_none().then(|| HLS_SILENT.to_owned()),
+            };
+            last.push(OutputListeners {
+                // Not a stream server: none to list or choose.
+                servers: Vec::new(),
+                ..output_listeners((target.id, target.name), vec![part], minute_ms)
+            });
         }
 
         for day in days {
@@ -560,6 +616,44 @@ impl Collector {
         Ok(today)
     }
 
+    /// Records an output's minute on a server: its count, and the sessions
+    /// of its listener list. Returns the days whose sessions were split.
+    async fn record(
+        &self,
+        (output_id, server_id): (u64, u64),
+        count: u32,
+        list: Option<&[Client]>,
+        minute: &Minute,
+    ) -> ApiResult<Vec<Date>> {
+        let mut split_days = Vec::new();
+        if let Some(list) = list {
+            let (seen, addresses) =
+                seen_of(list, server_id == NO_SERVER, &minute.day_key, minute.now_ms);
+            split_days = self
+                .track_sessions(
+                    (output_id, server_id),
+                    (&seen, &addresses),
+                    minute.now_ms,
+                    minute.today,
+                    minute.today_start,
+                )
+                .await?;
+        }
+        sqlx::query(
+            "INSERT INTO listener_samples (output_id, server_id, sampled_at, listeners, sessions)
+             VALUES (?, ?, FROM_UNIXTIME(?), ?, ?)
+             ON DUPLICATE KEY UPDATE listeners = VALUES(listeners), sessions = VALUES(sessions)",
+        )
+        .bind(output_id)
+        .bind(server_id)
+        .bind(minute.start_ms / 1_000)
+        .bind(count)
+        .bind(list.is_some())
+        .execute(&self.pool)
+        .await?;
+        Ok(split_days)
+    }
+
     /// Reads the servers of every station with listener statistics on,
     /// and records the minute of `now_ms`.
     pub async fn poll(&self, now_ms: i64) -> ApiResult<()> {
@@ -567,6 +661,7 @@ impl Collector {
             settings::load(&self.pool, StatisticsSettings::SETTINGS_NAME).await?;
         // A database replaced since the last minute is read again.
         self.geoip.refresh();
+        self.hls.forget(now_ms);
         let mut last = Vec::new();
         let mut earliest_today: Option<Date> = None;
         for station_id in station_ids(&self.pool).await? {
