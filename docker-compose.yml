@@ -305,11 +305,12 @@ services:
     cpu_shares: 1024
     environment:
       HERON_HLS_TOKEN: ${HERON_HLS_TOKEN:-}
-      HERON_HLS_TRUSTED_PROXY: ${HERON_HLS_TRUSTED_PROXY:-127.0.0.1}
+      HERON_HLS_TRUSTED_PROXY: ${HERON_HLS_TRUSTED_PROXY:-}
       # Only these are replaced in the configuration, not nginx's own.
       NGINX_ENVSUBST_FILTER: ^HERON_
     volumes:
       - ./docker/hls/nginx.conf:/etc/nginx/templates/default.conf.template:ro
+      - ./docker/hls/trusted-proxies.sh:/docker-entrypoint.d/40-trusted-proxies.sh:ro
       - hls:/hls:ro
     ports:
       - "${HERON_HLS_PORT:-8002}:80"
