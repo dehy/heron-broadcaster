@@ -14,6 +14,7 @@ What changed in each release of Heron. Before upgrading, read the release's note
 - **Opus files** (Ogg Opus, mono and stereo) are analysed and played, decoded with libopus; until now every `.opus` file failed its analysis ([Import and analysis](docs/analysis.md#analyzer)).
 - **Another MusicBrainz server:** `HERON_MUSICBRAINZ_URL` points the librarian at a MusicBrainz mirror or a compatible server instead of musicbrainz.org, with a user and password in the address when it asks for one ([Library management – Another MusicBrainz server](docs/library.md#another-musicbrainz-server)).
 - **A track's file replaced by a better one** (M22): an MP3 upgraded to a WAV, FLAC, M4A or Opus file, from the track's page or the buffer zone, an album at a time. The track keeps its ID, categories, history and tags; its hand-set points move by the offset measured between the two files' audio; the old file goes to the trash, with undo ([Library management – Replacing a track's file](docs/library.md#replacing-a-tracks-file)).
+- **NSFW covers:** an operator marks a cover as a sexual or violent image on the track's page, and webhooks and the public endpoints send it as `cover_nsfw`, so a website or an app can blur it ([Library management – NSFW covers](docs/library.md#nsfw-covers)).
 
 ### Changed
 

@@ -235,6 +235,16 @@ function TrackCover({ track }: Readonly<{ track: TrackDetail }>) {
       ),
     { success: t("cover.removed"), onSuccess: refresh },
   );
+  const nsfw = useAction(
+    (on: boolean) =>
+      unwrap(
+        api.PUT("/api/v1/tracks/{id}/cover/nsfw", {
+          params: { path: { id: track.id } },
+          body: { nsfw: on },
+        }),
+      ),
+    { success: t("cover.saved"), onSuccess: refresh },
+  );
   const search = useTaskDone(refresh);
   const ask = useAction(
     () =>
@@ -273,6 +283,11 @@ function TrackCover({ track }: Readonly<{ track: TrackDetail }>) {
                 <dd>
                   {cover.width} × {cover.height}
                 </dd>
+                {cover.nsfw && !canEdit && (
+                  <dd>
+                    <span className="badge">{t("cover.nsfwBadge")}</span>
+                  </dd>
+                )}
               </>
             ) : (
               <dd className="muted">{t("cover.none")}</dd>
@@ -359,6 +374,20 @@ function TrackCover({ track }: Readonly<{ track: TrackDetail }>) {
               </form>
             )}
             <span className="muted small">{t("cover.uploadHint")}</span>
+            {cover && (
+              <>
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    checked={cover.nsfw}
+                    disabled={nsfw.isPending}
+                    onChange={(e) => nsfw.mutate(e.target.checked)}
+                  />
+                  {t("cover.nsfw")}
+                </label>
+                <span className="muted small">{t("cover.nsfwHint")}</span>
+              </>
+            )}
           </>
         )}
         {track.cover_candidates.length > 0 && (

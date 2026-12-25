@@ -45,7 +45,7 @@ describe("CoverCard", () => {
   it("says where the cover comes from and whose it is", () => {
     renderApp(
       <CoverCard
-        track={track({ source: "file", detail: "folder.jpg", scope: "album", width: 1200, height: 1200, url: "/c" })}
+        track={track({ source: "file", detail: "folder.jpg", scope: "album", width: 1200, height: 1200, nsfw: false, url: "/c" })}
       />,
     );
     expect(screen.getByText("folder.jpg")).toBeTruthy();
@@ -87,8 +87,29 @@ describe("CoverCard", () => {
     });
   });
 
+  it("marks the cover NSFW", async () => {
+    const cover = { source: "hand", scope: "album", width: 600, height: 600, nsfw: false, url: "/c" } as const;
+    answer({ "PUT /api/v1/tracks/{id}/cover/nsfw": { ...cover, nsfw: true } });
+    renderApp(<CoverCard track={track(cover)} />);
+    fireEvent.click(screen.getByRole("checkbox", { name: /NSFW/ }));
+    await waitFor(() => expect(sent("PUT /api/v1/tracks/{id}/cover/nsfw")).toHaveLength(1));
+    expect(sent("PUT /api/v1/tracks/{id}/cover/nsfw")[0]?.options).toMatchObject({
+      params: { path: { id: 7 } },
+      body: { nsfw: true },
+    });
+  });
+
   it("offers no change to viewers", () => {
     renderApp(<CoverCard track={track(null)} />, user("viewer"));
     expect(screen.queryByRole("button", { name: /Upload/ })).toBeNull();
+  });
+
+  it("tells viewers a cover is NSFW, without the choice", () => {
+    renderApp(
+      <CoverCard track={track({ source: "hand", scope: "album", width: 600, height: 600, nsfw: true, url: "/c" })} />,
+      user("viewer"),
+    );
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.getByText(t("cover.nsfwBadge"))).toBeTruthy();
   });
 });

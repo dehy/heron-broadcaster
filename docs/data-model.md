@@ -72,6 +72,7 @@ See [Library management – Cover art](library.md#cover-art).
 | `covers` | hash (BLAKE3 of the image as found, the key: each image is stored once), width, height (of the image as found), created_at. The images (600 and 96 px JPEGs) are files in the covers folder ([Library management – Where the images are](library.md#where-the-images-are)) |
 | `album_covers` | album_key, cover_hash, source (hand, embedded, file, cover_art_archive), detail (the file's name for `file`, the release ID for `cover_art_archive`), updated_by, updated_at — the cover of an album |
 | `track_covers` | track_id, cover_hash, source, detail, updated_by, updated_at — a track's own cover, in place of its album's |
+| `nsfw_covers` | hash (the key, as `covers`, without a foreign key: the mark outlives the image) — the images marked [NSFW](library.md#nsfw-covers) |
 | `cover_lookups` | album_key, status (found, candidates, not_found, failed), error, looked_up_at — albums looked up on the Cover Art Archive, not looked up again by themselves |
 | `cover_candidates` | id, album_key, release_id, title, artist, date, country, score (MusicBrainz's, 0 to 100), thumbnail_url, status (pending, accepted, refused), created_at — the results of an unsure search, for the review screen |
 | `tracks` (added) | album_key (generated: MD5 of the release ID, else of the album artist or artist and the album, lowercased and trimmed; NULL without album and release ID) |

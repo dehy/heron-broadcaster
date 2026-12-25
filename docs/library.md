@@ -196,6 +196,12 @@ Heron keeps a copy of each track's cover, sized for display, and shows it in the
 - A cover set by hand for an album replaces the exceptions its tracks found in their files. Removing a cover (by hand or not) looks at the file and its folder again for the next source; a Cover Art Archive cover comes back only when it is asked for.
 - **Stored:** each image once, by its hash (BLAKE3 of the image as found), re-encoded as two JPEGs: 600 px and 96 px on their longest side (never enlarged). Images are decoded and re-encoded, never served as found or uploaded. JPEG, PNG and WebP are read, up to 10 MB and 10,000 px a side. Covers nothing uses any more are deleted after each scan, their files too.
 
+### NSFW covers
+
+An operator can mark a cover as **NSFW** (not safe for work: a sexual or violent image) on the track's page. Heron changes nothing to the image and shows it as before: the mark goes with the cover's address in the [webhooks](api.md#webhooks) and the [public endpoints](api.md#public-endpoints) (`cover_nsfw`), so that a website or an app can blur or hide it. Nothing is detected: covers are not NSFW until marked.
+
+The mark belongs to the **image**, by its hash: every album and track with that image has it, another image set in its place does not, and the same image found again later still does.
+
 ### Where the images are
 
 The two JPEGs are **files**, in the covers folder (`HERON_COVERS_DIR`, `/var/lib/heron/covers` in the images; `HERON_COVERS_FOLDER` in `docker-compose.yml`), shared by `heron-api` and `heron-librarian`, which both store covers. The database keeps what is known of each image (the `covers` table: its hash, width and height), not the image.
