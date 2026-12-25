@@ -124,7 +124,12 @@ pub fn day_totals(
         })
         .collect();
     let mut rows = scope_totals(&every, spans, tz, min_session_s);
-    let servers: BTreeSet<u64> = samples.iter().map(|sample| sample.server_id).collect();
+    // Without HLS outputs, which have no server (0).
+    let servers: BTreeSet<u64> = samples
+        .iter()
+        .map(|sample| sample.server_id)
+        .filter(|server_id| *server_id != 0)
+        .collect();
     for server_id in servers {
         let samples: Vec<Sample> = samples
             .iter()

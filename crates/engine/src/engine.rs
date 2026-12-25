@@ -45,6 +45,8 @@ pub struct EngineOptions {
     /// The relay network outputs connect through (`heron-engine relay`), so
     /// their connections can be handed over to an engine in another container.
     pub relay_socket: Option<PathBuf>,
+    /// Where HLS outputs write their folders.
+    pub hls_dir: Option<PathBuf>,
     /// Start as a standby, to take over from a running engine: silent, no
     /// outputs, the saved state neither read nor written, until
     /// [`Engine::complete_takeover`] or [`Engine::cold_start`].
@@ -62,6 +64,7 @@ impl EngineOptions {
             exit_when_stuck: false,
             monitor: false,
             relay_socket: None,
+            hls_dir: None,
             standby: false,
         }
     }
@@ -142,6 +145,7 @@ impl Engine {
 
         let mut outputs = Outputs::new(master_rx, now_playing_rx, runtime.clone())?;
         outputs.set_relay(options.relay_socket.clone());
+        outputs.set_hls_dir(options.hls_dir.clone());
         if let Err(error) = outputs.apply(&config.outputs) {
             tracing::error!(%error, "cannot start the saved outputs");
         }

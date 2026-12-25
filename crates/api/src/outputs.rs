@@ -77,6 +77,8 @@ pub struct OutputView {
     /// The stream server it sends to (Icecast).
     pub server_id: Option<u64>,
     pub encoder_profile_id: u64,
+    /// An HLS output's other bitrates.
+    pub extra_encoder_profile_ids: Vec<u64>,
     /// Its own settings (Icecast: the mount), without credentials.
     #[schema(value_type = Object)]
     pub config: serde_json::Value,
@@ -86,7 +88,8 @@ pub struct OutputView {
     pub secrets_set: Vec<String>,
     pub metadata_enabled: bool,
     pub enabled: bool,
-    /// Where listeners can play the stream (Icecast).
+    /// Where listeners can play the stream (Icecast, and HLS once
+    /// `HERON_HLS_PUBLIC_URL` is set).
     pub listen_url: Option<String>,
     /// Live state from the engine; missing while it is unreachable or
     /// before the output reaches it.
@@ -103,8 +106,11 @@ pub struct OutputInput {
     #[serde(default)]
     pub server_id: Option<u64>,
     pub encoder_profile_id: u64,
-    /// Its own settings: Icecast's `mount`. Credentials left out keep
-    /// their stored value.
+    /// The other bitrates, for HLS only.
+    #[serde(default)]
+    pub extra_encoder_profile_ids: Vec<u64>,
+    /// Its own settings: Icecast's `mount`; HLS's `folder`, `segment_s` and
+    /// `playlist_segments`. Credentials left out keep their stored value.
     #[schema(value_type = Object)]
     pub config: serde_json::Value,
     /// The station details it overrides; left out, it follows the
@@ -161,6 +167,7 @@ pub struct StoredOutput {
     pub kind: OutputKind,
     pub server_id: Option<u64>,
     pub encoder_profile_id: u64,
+    pub extra_encoder_profile_ids: Vec<u64>,
     pub config: serde_json::Value,
     pub details: DetailOverrides,
     pub metadata_enabled: bool,
@@ -181,6 +188,16 @@ pub async fn load_outputs(
     .bind(station_id)
     .fetch_all(&mut *executor)
     .await?;
+    let extra: Vec<(u64, u64)> = sqlx::query_as(
+        "SELECT output_id, encoder_profile_id FROM output_extra_profiles
+         ORDER BY encoder_profile_id",
+    )
+    .fetch_all(&mut *executor)
+    .await?;
+    let extra_of = |id: u64| {
+        let of_output = extra.iter().filter(|(output, _)| *output == id);
+        of_output.map(|(_, profile)| *profile).collect()
+    };
     rows.into_iter()
         .map(
             |(
@@ -202,6 +219,7 @@ pub async fn load_outputs(
                     kind: parse_enum(kind)?,
                     server_id,
                     encoder_profile_id,
+                    extra_encoder_profile_ids: extra_of(id),
                     config: parse_json(Some(config)),
                     details: DetailOverrides::parse(details.as_deref()),
                     metadata_enabled,
@@ -291,6 +309,7 @@ fn engine_output(
         name: output.name.clone(),
         kind: output.kind,
         encoder_profile_id: output.encoder_profile_id,
+        extra_encoder_profile_ids: output.extra_encoder_profile_ids.clone(),
         config,
         metadata_enabled: output.metadata_enabled,
         enabled: output.enabled,
@@ -444,11 +463,15 @@ fn output_view(
     output: StoredOutput,
     engine: &OutputConfig,
     status: Option<OutputStatus>,
+    hls_url: Option<&str>,
 ) -> OutputView {
     let listen_url = match output.kind {
         OutputKind::Icecast => IcecastConfig::parse(&engine.name, &engine.config)
             .ok()
             .map(|config| config.listen_url()),
+        OutputKind::Hls => hls_url
+            .zip(hls_folder(&output.config))
+            .map(|(url, folder)| format!("{}/{folder}/live.m3u8", url.trim_end_matches('/'))),
         _ => None,
     };
     let (config, secrets_set) = redact(&output.config);
@@ -458,6 +481,7 @@ fn output_view(
         kind: output.kind,
         server_id: output.server_id,
         encoder_profile_id: output.encoder_profile_id,
+        extra_encoder_profile_ids: output.extra_encoder_profile_ids,
         config,
         details: output.details,
         secrets_set,
@@ -468,11 +492,60 @@ fn output_view(
     }
 }
 
-/// Checks what an output keeps of its own, and its server.
+fn hls_folder(config: &serde_json::Value) -> Option<&str> {
+    config.get("folder")?.as_str()
+}
+
+/// The folders of the HLS outputs of every station, but of output `except`:
+/// their engines may share the volume.
+async fn hls_folders(
+    tx: &mut Transaction<'_, MySql>,
+    except: Option<u64>,
+) -> ApiResult<Vec<String>> {
+    let outputs = load_outputs(tx, None).await?;
+    Ok(outputs
+        .iter()
+        .filter(|output| output.kind == OutputKind::Hls && Some(output.id) != except)
+        .filter_map(|output| hls_folder(&output.config).map(str::to_owned))
+        .collect())
+}
+
+/// Replaces the bitrates of an output besides its first.
+async fn set_extra_profiles(
+    tx: &mut Transaction<'_, MySql>,
+    output: u64,
+    profiles: &[u64],
+) -> ApiResult<()> {
+    sqlx::query("DELETE FROM output_extra_profiles WHERE output_id = ?")
+        .bind(output)
+        .execute(&mut **tx)
+        .await?;
+    for profile in profiles {
+        sqlx::query(
+            "INSERT INTO output_extra_profiles (output_id, encoder_profile_id) VALUES (?, ?)",
+        )
+        .bind(output)
+        .bind(profile)
+        .execute(&mut **tx)
+        .await
+        .map_err(|error| {
+            if is_duplicate(&error) {
+                ApiError::Invalid("an encoder profile is given twice".to_owned())
+            } else {
+                write_error(error, *profile)
+            }
+        })?;
+    }
+    Ok(())
+}
+
+/// Checks what an output keeps of its own, and its server. `id`: the output
+/// changed, if it exists.
 async fn check_output(
     tx: &mut Transaction<'_, MySql>,
     station: &Station,
     input: &OutputInput,
+    id: Option<u64>,
 ) -> ApiResult<()> {
     let Some(config) = input.config.as_object() else {
         return Err(ApiError::Invalid("config must be an object".to_owned()));
@@ -482,6 +555,14 @@ async fn check_output(
             return Err(ApiError::Invalid(
                 "only Icecast outputs pick a stream server".to_owned(),
             ));
+        }
+        if let Some(folder) = hls_folder(&input.config)
+            && input.kind == OutputKind::Hls
+            && hls_folders(tx, id).await?.iter().any(|f| f == folder)
+        {
+            return Err(ApiError::Conflict(format!(
+                "another HLS output has the folder {folder}"
+            )));
         }
         return Ok(());
     }
@@ -528,7 +609,7 @@ fn profile_view(profile: EncoderProfile, config: &OutputsConfig) -> EncoderProfi
     let outputs = config
         .outputs
         .iter()
-        .filter(|output| output.encoder_profile_id == profile.id)
+        .filter(|output| output.encoder_profile_ids().any(|id| id == profile.id))
         .count();
     EncoderProfileView {
         id: profile.id,
@@ -732,13 +813,14 @@ fn views(
     stored: Vec<StoredOutput>,
     config: &OutputsConfig,
     statuses: &[OutputStatus],
+    hls_url: Option<&str>,
 ) -> Vec<OutputView> {
     stored
         .into_iter()
         .filter_map(|output| {
             let engine = config.outputs.iter().find(|o| o.id == output.id)?;
             let status = statuses.iter().find(|s| s.id == output.id).cloned();
-            Some(output_view(output, engine, status))
+            Some(output_view(output, engine, status, hls_url))
         })
         .collect()
 }
@@ -752,7 +834,12 @@ async fn list_outputs(
     station: Station,
 ) -> ApiResult<Json<Vec<OutputView>>> {
     let (stored, config) = outputs_of(&state, &station).await?;
-    Ok(Json(views(stored, &config, &statuses(&station))))
+    Ok(Json(views(
+        stored,
+        &config,
+        &statuses(&station),
+        state.hls_public_url.as_deref(),
+    )))
 }
 
 #[utoipa::path(get, path = "/outputs/{id}", tag = "outputs",
@@ -769,10 +856,15 @@ async fn get_output(
         .into_iter()
         .filter(|output| output.id == id)
         .collect();
-    views(stored, &config, &statuses(&station))
-        .pop()
-        .map(Json)
-        .ok_or_else(|| ApiError::not_found("output"))
+    views(
+        stored,
+        &config,
+        &statuses(&station),
+        state.hls_public_url.as_deref(),
+    )
+    .pop()
+    .map(Json)
+    .ok_or_else(|| ApiError::not_found("output"))
 }
 
 fn write_error(error: sqlx::Error, profile: u64) -> ApiError {
@@ -797,7 +889,7 @@ async fn create_output(
     user.require(Role::Admin)?;
     let name = check_name(&input.name)?;
     let mut tx = state.pool.begin().await?;
-    check_output(&mut tx, &station, &input).await?;
+    check_output(&mut tx, &station, &input, None).await?;
     let id = sqlx::query(
         "INSERT INTO outputs (station_id, name, kind, server_id, encoder_profile_id, config,
                               details, metadata_enabled, enabled)
@@ -816,6 +908,7 @@ async fn create_output(
     .await
     .map_err(|error| write_error(error, input.encoder_profile_id))?
     .last_insert_id();
+    set_extra_profiles(&mut tx, id, &input.extra_encoder_profile_ids).await?;
     commit(&state, Some(&station), tx).await?;
     tracing::info!(user = %user.username, id, %name, station = %station.code(), "output created");
     let Json(view) = get_output(user, State(state), station, Path(id)).await?;
@@ -848,7 +941,7 @@ async fn update_output(
         return Err(ApiError::not_found("output"));
     };
     keep_secrets(&mut input.config, &parse_json(Some(stored)));
-    check_output(&mut tx, &station, &input).await?;
+    check_output(&mut tx, &station, &input, Some(id)).await?;
     sqlx::query(
         "UPDATE outputs SET name = ?, kind = ?, server_id = ?, encoder_profile_id = ?, config = ?,
                 details = ?, statistics = NULL, metadata_enabled = ?, enabled = ?
@@ -866,6 +959,7 @@ async fn update_output(
     .execute(&mut *tx)
     .await
     .map_err(|error| write_error(error, input.encoder_profile_id))?;
+    set_extra_profiles(&mut tx, id, &input.extra_encoder_profile_ids).await?;
     commit(&state, Some(&station), tx).await?;
     tracing::info!(user = %user.username, id, %name, "output changed");
     get_output(user, State(state), station, Path(id)).await
@@ -883,8 +977,8 @@ fn free(base: &str, taken: &[String], numbered: impl Fn(u32) -> String) -> Strin
 }
 
 /// Copies an output: the same server, profile and details, its name
-/// followed by `(copy)`, its mount by `-copy`, and disabled, so that two
-/// outputs never send to one mount. Admins only.
+/// followed by `(copy)`, its mount or folder by `-copy`, and disabled, so
+/// that two outputs never send to one mount. Admins only.
 #[utoipa::path(post, path = "/outputs/{id}/duplicate", tag = "outputs",
     params(("id" = u64, Path)),
     responses((status = 201, body = OutputView), (status = "4XX", body = ErrorBody)))]
@@ -917,6 +1011,13 @@ async fn duplicate_output(
         });
         config["mount"] = copy.into();
     }
+    if let Some(folder) = hls_folder(&config).map(str::to_owned) {
+        let folders = hls_folders(&mut tx, None).await?;
+        config["folder"] = free(&format!("{folder}-copy"), &folders, |n| {
+            format!("{folder}-copy-{n}")
+        })
+        .into();
+    }
     let new_id = sqlx::query(
         "INSERT INTO outputs (station_id, name, kind, server_id, encoder_profile_id, config,
                               details, metadata_enabled, enabled)
@@ -934,6 +1035,7 @@ async fn duplicate_output(
     .await
     .map_err(|error| write_error(error, original.encoder_profile_id))?
     .last_insert_id();
+    set_extra_profiles(&mut tx, new_id, &original.extra_encoder_profile_ids).await?;
     commit(&state, Some(&station), tx).await?;
     tracing::info!(user = %user.username, id = new_id, from = id, %name, "output duplicated");
     let Json(view) = get_output(user, State(state), station, Path(new_id)).await?;
@@ -1041,7 +1143,7 @@ pub async fn adopt(
             .fetch_one(&mut *tx)
             .await?
             > 0;
-        sqlx::query(
+        let id = sqlx::query(
             "INSERT INTO outputs (id, station_id, name, kind, encoder_profile_id, config,
                                   metadata_enabled, enabled)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -1055,7 +1157,14 @@ pub async fn adopt(
         .bind(output.metadata_enabled)
         .bind(output.enabled)
         .execute(&mut *tx)
-        .await?;
+        .await?
+        .last_insert_id();
+        let extra: Vec<u64> = output
+            .extra_encoder_profile_ids
+            .iter()
+            .filter_map(|id| profile_ids.get(id).copied())
+            .collect();
+        set_extra_profiles(&mut tx, id, &extra).await?;
     }
     // They hold their server's settings, as before stream servers.
     sqlx::raw_sql(GROUP_INTO_SERVERS).execute(&mut *tx).await?;
@@ -1140,6 +1249,7 @@ mod tests {
             name: "Live".to_owned(),
             kind: OutputKind::Icecast,
             encoder_profile_id: 1,
+            extra_encoder_profile_ids: Vec::new(),
             config,
             metadata_enabled: true,
             enabled: true,

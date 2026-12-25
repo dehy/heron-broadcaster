@@ -2309,6 +2309,7 @@ dependencies = [
  "ffmpeg-next",
  "heron-core",
  "heron-dsp",
+ "jiff 1.1.1",
  "metrics",
  "mp3lame-encoder",
  "percent-encoding",

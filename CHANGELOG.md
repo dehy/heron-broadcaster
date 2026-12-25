@@ -15,6 +15,9 @@ What changed in each release of Heron. Before upgrading, read the release's note
 - **Another MusicBrainz server:** `HERON_MUSICBRAINZ_URL` points the librarian at a MusicBrainz mirror or a compatible server instead of musicbrainz.org, with a user and password in the address when it asks for one ([Library management – Another MusicBrainz server](docs/library.md#another-musicbrainz-server)).
 - **A track's file replaced by a better one** (M22): an MP3 upgraded to a WAV, FLAC, M4A or Opus file, from the track's page or the buffer zone, an album at a time. The track keeps its ID, categories, history and tags; its hand-set points move by the offset measured between the two files' audio; the old file goes to the trash, with undo ([Library management – Replacing a track's file](docs/library.md#replacing-a-tracks-file)).
 - **NSFW covers:** an operator marks a cover as a sexual or violent image on the track's page, and webhooks and the public endpoints send it as `cover_nsfw`, so a website or an app can blur it ([Library management – NSFW covers](docs/library.md#nsfw-covers)).
+- **HLS outputs** (M24): the station in one or more bitrates, 64 and 128 kbps AAC by default, served by the new optional `heron-hls` service. Players change bitrate without a click, listeners can keep to the lowest to save data, and an upgrade goes on with the same playlist ([HLS](docs/hls.md)).
+- **HLS listeners in the statistics:** counted from their playlist requests, with their sessions, countries and departures, once `HERON_HLS_TOKEN` is set. No address is stored ([HLS – Counting listeners](docs/hls.md#counting-listeners)).
+- **The *Certification* page warns that HLS is not supported:** listeners of HLS outputs, once there are any, are in no export or delivery ([Audience certification](docs/certification.md#limitations)).
 
 ### Changed
 

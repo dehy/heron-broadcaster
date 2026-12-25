@@ -367,6 +367,12 @@ const TABLES: &[Table] = &[
         &["name"],
     ),
     table(
+        "output_extra_profiles",
+        &[Plain("output_id"), Plain("encoder_profile_id")],
+        Mode::Replace,
+        &[],
+    ),
+    table(
         "eq_presets",
         &[Plain("id"), Plain("name"), Json("gains_db")],
         Mode::Upsert,

@@ -6,7 +6,15 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { t } from "../i18n";
 import { chooseStation } from "../lib/station";
 import { answer, renderApp, sent } from "../test/render";
-import { DeleteDay } from "./Certification";
+import { Certification, DeleteDay } from "./Certification";
+
+describe("Certification", () => {
+  it("warns that HLS is not supported", () => {
+    chooseStation(1);
+    renderApp(<Certification />);
+    expect(screen.getByText(t("certification.noHls"))).toBeTruthy();
+  });
+});
 
 describe("DeleteDay", () => {
   beforeEach(() => {

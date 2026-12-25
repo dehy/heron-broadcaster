@@ -48,6 +48,8 @@ pub struct Seen {
     pub user_agent: String,
     /// When the server says the connection started.
     pub connected_ms: i64,
+    /// The ID is never another listener's, even after a restart.
+    pub lasting_id: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -90,7 +92,8 @@ pub fn reconcile(
                 && !taken.contains(&session.id)
                 && session.client_id == listener.client_id
                 && session.user_agent == listener.user_agent
-                && listener.connected_ms <= session.last_seen_ms + START_SLACK_MS
+                && (listener.lasting_id
+                    || listener.connected_ms <= session.last_seen_ms + START_SLACK_MS)
         });
         match same {
             Some(session) => {
@@ -179,6 +182,7 @@ mod tests {
             key: key(n),
             user_agent: format!("player {n}"),
             connected_ms,
+            lasting_id: false,
         }
     }
 

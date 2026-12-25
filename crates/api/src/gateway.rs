@@ -13,6 +13,7 @@ use std::time::SystemTime;
 
 use axum::Json;
 use axum::extract::{FromRequestParts, State};
+use axum::http::HeaderMap;
 use axum::http::request::Parts;
 use heron_core::Module;
 use heron_core::shows::{Show, ShowPublic, ShowSettings};
@@ -42,6 +43,17 @@ pub fn token_from(value: Option<&str>) -> GatewayToken {
         .map(|token| Arc::new(blake3::hash(token.as_bytes())))
 }
 
+/// `401` unless the request carries the token.
+pub fn check_token(expected: &GatewayToken, headers: &HeaderMap) -> ApiResult<()> {
+    let expected = expected.as_ref().ok_or(ApiError::Unauthorized)?;
+    let sent = crate::auth::bearer_token(headers).ok_or(ApiError::Unauthorized)?;
+    // `blake3::Hash` compares in constant time.
+    if blake3::hash(sent.as_bytes()) != **expected {
+        return Err(ApiError::Unauthorized);
+    }
+    Ok(())
+}
+
 /// `heron-public`, authenticated with the gateway token. `401` otherwise.
 #[derive(Clone, Debug)]
 pub struct GatewayClient {
@@ -53,12 +65,7 @@ impl FromRequestParts<AppState> for GatewayClient {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> ApiResult<Self> {
-        let expected = state.gateway_token.as_ref().ok_or(ApiError::Unauthorized)?;
-        let sent = crate::auth::bearer_token(&parts.headers).ok_or(ApiError::Unauthorized)?;
-        // `blake3::Hash` compares in constant time.
-        if blake3::hash(sent.as_bytes()) != **expected {
-            return Err(ApiError::Unauthorized);
-        }
+        check_token(&state.gateway_token, &parts.headers)?;
         let device = parts
             .headers
             .get(DEVICE_HEADER)

@@ -4675,6 +4675,47 @@
         }
       }
     },
+    "/api/v1/hls/requests": {
+      "post": {
+        "tags": [
+          "gateway"
+        ],
+        "summary": "A request `heron-hls` served: a playlist's, which counts its listener, or\nits health check. Only with `HERON_HLS_TOKEN`.",
+        "operationId": "report",
+        "parameters": [
+          {
+            "name": "X-Original-URI",
+            "in": "header",
+            "description": "The path and query requested",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Real-IP",
+            "in": "header",
+            "description": "The listener's address: never stored",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/labels": {
       "get": {
         "tags": [
@@ -7548,7 +7589,7 @@
         "tags": [
           "outputs"
         ],
-        "summary": "Copies an output: the same server, profile and details, its name\nfollowed by `(copy)`, its mount by `-copy`, and disabled, so that two\noutputs never send to one mount. Admins only.",
+        "summary": "Copies an output: the same server, profile and details, its name\nfollowed by `(copy)`, its mount or folder by `-copy`, and disabled, so\nthat two outputs never send to one mount. Admins only.",
         "operationId": "duplicate_output",
         "parameters": [
           {
@@ -14704,7 +14745,7 @@
         "tags": [
           "outputs"
         ],
-        "summary": "Copies an output: the same server, profile and details, its name\nfollowed by `(copy)`, its mount by `-copy`, and disabled, so that two\noutputs never send to one mount. Admins only.",
+        "summary": "Copies an output: the same server, profile and details, its name\nfollowed by `(copy)`, its mount or folder by `-copy`, and disabled, so\nthat two outputs never send to one mount. Admins only.",
         "operationId": "duplicate_output_on_station",
         "parameters": [
           {
@@ -31758,7 +31799,7 @@
         "properties": {
           "config": {
             "type": "object",
-            "description": "Its own settings: Icecast's `mount`. Credentials left out keep\ntheir stored value."
+            "description": "Its own settings: Icecast's `mount`; HLS's `folder`, `segment_s` and\n`playlist_segments`. Credentials left out keep their stored value."
           },
           "details": {
             "$ref": "#/components/schemas/DetailOverrides",
@@ -31771,6 +31812,15 @@
             "type": "integer",
             "format": "int64",
             "minimum": 0
+          },
+          "extra_encoder_profile_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            },
+            "description": "The other bitrates, for HLS only."
           },
           "kind": {
             "$ref": "#/components/schemas/OutputKind"
@@ -31916,6 +31966,7 @@
           "name",
           "kind",
           "encoder_profile_id",
+          "extra_encoder_profile_ids",
           "config",
           "details",
           "secrets_set",
@@ -31939,6 +31990,15 @@
             "format": "int64",
             "minimum": 0
           },
+          "extra_encoder_profile_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            },
+            "description": "An HLS output's other bitrates."
+          },
           "id": {
             "type": "integer",
             "format": "int64",
@@ -31952,7 +32012,7 @@
               "string",
               "null"
             ],
-            "description": "Where listeners can play the stream (Icecast)."
+            "description": "Where listeners can play the stream (Icecast, and HLS once\n`HERON_HLS_PUBLIC_URL` is set)."
           },
           "metadata_enabled": {
             "type": "boolean"

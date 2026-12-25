@@ -8,8 +8,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
-use bytes::Bytes;
 use tokio::sync::{broadcast, mpsc, oneshot, watch};
+
+use crate::encoder::Encoded;
 
 /// Now-playing metadata pushed to stream servers.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -39,6 +40,8 @@ pub enum SinkError {
     Io(#[from] std::io::Error),
     #[error("timed out {0}")]
     Timeout(&'static str),
+    #[error("cannot write the HLS files: {0}")]
+    Files(std::io::Error),
 }
 
 /// A destination for one encoded stream. Implementations only speak their
@@ -106,7 +109,7 @@ impl OutputStatus {
             .map_or(OutputState::Connecting, |state| state.clone())
     }
 
-    fn set(&self, state: OutputState) {
+    pub(crate) fn set(&self, state: OutputState) {
         if let Ok(mut current) = self.state.lock() {
             *current = state;
         }
@@ -114,7 +117,7 @@ impl OutputStatus {
 }
 
 /// Reconnection delays: 1 s, doubling up to 60 s.
-fn backoff(attempt: u32) -> Duration {
+pub(crate) fn backoff(attempt: u32) -> Duration {
     Duration::from_secs(1 << attempt.min(6)).min(Duration::from_secs(60))
 }
 
@@ -130,7 +133,7 @@ enum Streamed {
 pub async fn run<S: OutputSink>(
     mut sink: S,
     name: String,
-    audio: broadcast::Sender<Bytes>,
+    audio: broadcast::Sender<Encoded>,
     mut metadata: watch::Receiver<NowPlaying>,
     status: Arc<OutputStatus>,
     mut release: mpsc::Receiver<ReleaseRequest>,
@@ -178,13 +181,13 @@ pub async fn run<S: OutputSink>(
                     Streamed::Released(request) => {
                         // What was encoded before the request goes out first.
                         while let Ok(chunk) = receiver.try_recv() {
-                            if sink.send(&chunk).await.is_err() {
+                            if sink.send(&chunk.data).await.is_err() {
                                 break;
                             }
                             status
                                 .bytes_sent
-                                .fetch_add(chunk.len() as u64, Ordering::Relaxed);
-                            bytes.increment(chunk.len() as u64);
+                                .fetch_add(chunk.data.len() as u64, Ordering::Relaxed);
+                            bytes.increment(chunk.data.len() as u64);
                         }
                         let connection = sink.take_connection();
                         tracing::info!(output = %name, handed_over = connection.is_some(), "output released");
@@ -223,7 +226,7 @@ struct Counters<'a> {
 async fn stream<S: OutputSink>(
     sink: &mut S,
     name: &str,
-    receiver: &mut broadcast::Receiver<Bytes>,
+    receiver: &mut broadcast::Receiver<Encoded>,
     metadata: &mut watch::Receiver<NowPlaying>,
     release: &mut mpsc::Receiver<ReleaseRequest>,
     status: &OutputStatus,
@@ -235,11 +238,11 @@ async fn stream<S: OutputSink>(
         tokio::select! {
             chunk = receiver.recv() => match chunk {
                 Ok(chunk) => {
-                    if let Err(error) = sink.send(&chunk).await {
+                    if let Err(error) = sink.send(&chunk.data).await {
                         return Streamed::Failed(error);
                     }
-                    status.bytes_sent.fetch_add(chunk.len() as u64, Ordering::Relaxed);
-                    counters.bytes.increment(chunk.len() as u64);
+                    status.bytes_sent.fetch_add(chunk.data.len() as u64, Ordering::Relaxed);
+                    counters.bytes.increment(chunk.data.len() as u64);
                 }
                 Err(broadcast::error::RecvError::Lagged(missed)) => {
                     status.dropped_chunks.fetch_add(missed, Ordering::Relaxed);
