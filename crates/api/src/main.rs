@@ -1081,6 +1081,7 @@ mod tests {
             name: String::new(),
             kind: heron_core::OutputKind::Icecast,
             encoder_profile_id: 0,
+            extra_encoder_profile_ids: Vec::new(),
             config: serde_json::from_str(&config).unwrap(),
             metadata_enabled: true,
             enabled: true,

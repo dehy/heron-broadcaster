@@ -74,6 +74,11 @@ struct Cli {
     #[arg(long, env = "HERON_RELAY_SOCKET", global = true)]
     relay_socket: Option<PathBuf>,
 
+    /// Directory the HLS outputs write their folders in (`docs/hls.md`),
+    /// served by a web server. HLS outputs fail when unset.
+    #[arg(long, env = "HERON_HLS_DIR")]
+    hls_dir: Option<PathBuf>,
+
     /// Directory where the engine persists its state (configuration, queue) between restarts.
     #[arg(long, env = "HERON_STATE_DIR", default_value = "/var/lib/heron/engine")]
     state_dir: PathBuf,
@@ -163,6 +168,7 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
             exit_when_stuck: true,
             monitor: cli.monitor,
             relay_socket: cli.relay_socket.clone(),
+            hls_dir: cli.hls_dir.clone(),
             standby,
             ..EngineOptions::new(cli.library_dir.clone(), cli.state_dir.clone())
         },
@@ -265,6 +271,7 @@ async fn about_report(cli: &Cli) -> String {
         ConfigItem::flag("HERON_MONITOR", cli.monitor),
         ConfigItem::flag("HERON_FFMPEG", external),
         ConfigItem::flag("HERON_RELAY_SOCKET", cli.relay_socket.is_some()),
+        ConfigItem::flag("HERON_HLS_DIR", cli.hls_dir.is_some()),
     ]);
     let report = AboutReport {
         process: ProcessInfo::read(std::time::SystemTime::now()),

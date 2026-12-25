@@ -132,6 +132,7 @@ fn outputs(port: u16) -> OutputsConfig {
             name: "fake icecast".to_owned(),
             kind: OutputKind::Icecast,
             encoder_profile_id: 1,
+            extra_encoder_profile_ids: Vec::new(),
             config: serde_json::json!({
                 "host": "127.0.0.1",
                 "port": port,

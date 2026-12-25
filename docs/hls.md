@@ -2,7 +2,7 @@
 
 HLS (HTTP Live Streaming) is how phones, TVs and browsers listen best: the stream is cut into short files (**segments**), listed in a **playlist** the player reads again every few seconds. Nothing stays connected, so a listener keeps the stream when their network changes, and the player picks the bitrate.
 
-Planned in [M24](roadmap/m24-hls.md): **this page describes the design; it is not built yet.**
+Being built in [M24](roadmap/m24-hls.md): **the engine writes the files; the settings in the API and the web interface, `heron-hls` and the listener counts are not built yet.**
 
 ```
 encoder AAC 64k  ──┐               ┌─ live.m3u8, live-64k.m3u8 (the bitrates)
@@ -19,9 +19,10 @@ An HLS output has **one or more encoder profiles**, one per bitrate offered; oth
 | Setting | Default | Meaning |
 |---|---|---|
 | `folder` | required | The output's folder under `HERON_HLS_DIR`: lowercase letters, digits and `-`. Unique in the installation |
-| `encoder_profile_ids` | required | The bitrates: built-in AAC-LC profiles, all at 48 kHz with the same channels, each with its own bitrate |
-| `segment_s` | 6 | Longest segment, in seconds |
-| `playlist_segments` | 10 | Segments in the playlist |
+| `segment_s` | 6 | Longest segment, in seconds (2 to 10) |
+| `playlist_segments` | 10 | Segments in the playlist (3 to 60) |
+
+Its encoder profiles (`encoder_profile_id`, and `extra_encoder_profile_ids` for the other bitrates) are built-in AAC-LC, all at 48 kHz with the same channels, each with its own bitrate.
 
 With the defaults, listeners are about 20 s behind the air.
 
@@ -39,9 +40,10 @@ A migration adds the `AAC 64k` and `AAC 128k` profiles, the set proposed for a n
 | `<folder>/64k/<number>.aac` | A segment |
 
 - **Segments are packed audio:** the encoder's ADTS frames, after an ID3 tag with the segment's timestamp. No container to write and no other library.
-- **All bitrates are cut together**, at the same positions of the programme: a player changes bitrate between two segments. Encoders start at different times, so the encoded audio carries its position in the programme.
+- **All bitrates are cut together**, at the same positions of the programme: a player changes bitrate between two segments. AAC frames overlap, so the change is only clean when both encoders cut the programme into frames at the same samples: every encoder starts on a multiple of 1,024 frames of the master bus, whenever it starts, and the encoded audio carries its position there. Off that grid, the error at the change is about 25 dB louder; on it, it is the lower bitrate's own.
 - **Files are written aside, then renamed:** a player never reads half a file. A segment is deleted some time after it leaves the playlist, once the slowest player is done with it.
 - **Segment numbers are never used twice**, so segments can be cached for good; playlists must not be.
+- **Audio lost** by one bitrate (an encoder or a disk that does not keep up) is left out of all of them, with a discontinuity.
 - **Turning off or deleting the output removes its files.** An engine that stops leaves them.
 
 ## Now playing
@@ -54,7 +56,7 @@ Tracks whose category type sends no metadata send none here either ([Metadata](o
 
 The output is not a connection: nothing is handed over but the files.
 
-- An engine that starts **reads the playlist left there**, goes on with its numbers and marks a discontinuity. Without a playlist, it numbers from the Unix time in seconds, which is always past the numbers used before.
+- An engine that starts **reads what the last one wrote** (`.state.json` in the folder), goes on with its playlist and numbers, and marks a discontinuity. After a stop longer than the playlist, or with other bitrates, the playlist starts empty but the numbers go on. Without that file, it numbers from the Unix time in seconds, which is always past the numbers used before.
 - On a [handover](handover.md), the old engine writes its last segment, short, before the new one starts its outputs.
 - Timestamps wrap every 26.5 hours (33 bits at 90 kHz), which players expect.
 - A disk that is slow or full loses this output's audio only, like a slow stream server.

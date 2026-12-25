@@ -2,6 +2,7 @@
 
 //! Encoders: the master bus (f32, stereo, 48 kHz) to a compressed stream.
 
+use bytes::Bytes;
 use heron_core::{EncoderKind, EncoderProfile};
 use heron_dsp::StreamResampler;
 use mp3lame_encoder::{Bitrate, Builder, FlushNoGap, InterleavedPcm, MonoPcm, Quality, VbrMode};
@@ -21,6 +22,15 @@ pub struct StreamInfo {
     pub sample_rate: u32,
     pub channels: u8,
     pub bitrate_kbps: Option<u16>,
+}
+
+/// Encoded audio, as an encoder publishes it to the outputs.
+#[derive(Clone, Debug)]
+pub struct Encoded {
+    pub data: Bytes,
+    /// The master bus frame the encoder was fed up to. `None`: what it
+    /// still held when it stopped, following the chunk before.
+    pub end: Option<u64>,
 }
 
 #[derive(Debug, thiserror::Error)]

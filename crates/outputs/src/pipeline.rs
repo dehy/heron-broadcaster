@@ -26,7 +26,8 @@ use tokio::sync::{broadcast, mpsc, oneshot, watch};
 
 use crate::ConfigError;
 use crate::connection::HandedConnection;
-use crate::encoder::{self, Encoder, INPUT_CHANNELS};
+use crate::encoder::{self, Encoded, Encoder, INPUT_CHANNELS};
+use crate::hls::{self, HlsConfig};
 use crate::icecast::{IcecastConfig, IcecastSink};
 use crate::sink::{self, NowPlaying, OutputState, OutputStatus, ReleaseRequest};
 
@@ -38,7 +39,21 @@ const ENCODER_QUEUE: usize = 256;
 const OUTPUT_QUEUE: usize = 512;
 const POLL: Duration = Duration::from_millis(5);
 
-type Targets = Arc<Mutex<Vec<(u64, SyncSender<Arc<[f32]>>)>>>;
+/// Encoders start, and start again after lost audio, on a multiple of this
+/// many master bus frames (an AAC frame): encoders started at different
+/// times cut the programme at the same samples, without which a player
+/// cannot go from one HLS bitrate to another cleanly (`docs/hls.md`).
+pub(crate) const GRID: u64 = 1024;
+
+/// A piece of the master bus (interleaved stereo at 48 kHz).
+#[derive(Clone)]
+pub struct Block {
+    /// Its first frame, counted from the start.
+    pub start: u64,
+    pub audio: Arc<[f32]>,
+}
+
+type Targets = Arc<Mutex<Vec<(u64, SyncSender<Block>)>>>;
 
 /// The thread reading the master bus and handing it to every encoder.
 struct Fanout {
@@ -78,6 +93,7 @@ impl Fanout {
                     chunk.commit_all();
                     let frames = (audio.len() / INPUT_CHANNELS) as u64;
                     let wanted = thread_limit.load(Ordering::Relaxed).saturating_sub(read);
+                    let start = read;
                     read += frames;
                     if wanted < frames {
                         audio.truncate(usize::try_from(wanted).unwrap_or(0) * INPUT_CHANNELS);
@@ -85,12 +101,15 @@ impl Fanout {
                             continue;
                         }
                     }
-                    let audio: Arc<[f32]> = audio.into();
+                    let block = Block {
+                        start,
+                        audio: audio.into(),
+                    };
                     let Ok(targets) = thread_targets.lock() else {
                         break;
                     };
                     for (profile, sender) in targets.iter() {
-                        if let Err(TrySendError::Full(_)) = sender.try_send(Arc::clone(&audio)) {
+                        if let Err(TrySendError::Full(_)) = sender.try_send(block.clone()) {
                             metrics::counter!(
                                 "heron_encoder_dropped_chunks_total",
                                 "profile" => profile.to_string()
@@ -108,7 +127,7 @@ impl Fanout {
         })
     }
 
-    fn add(&self, profile: u64, sender: SyncSender<Arc<[f32]>>) {
+    fn add(&self, profile: u64, sender: SyncSender<Block>) {
         if let Ok(mut targets) = self.targets.lock() {
             targets.push((profile, sender));
         }
@@ -136,7 +155,7 @@ struct EncoderPipeline {
     info: encoder::StreamInfo,
     /// Why the encoder fails, while it does.
     error: Arc<Mutex<Option<String>>>,
-    audio: broadcast::Sender<Bytes>,
+    audio: broadcast::Sender<Encoded>,
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
@@ -200,59 +219,83 @@ impl EncoderPipeline {
 fn encode(
     name: &str,
     encoder: &mut dyn Encoder,
-    receiver: &Receiver<Arc<[f32]>>,
-    audio: &broadcast::Sender<Bytes>,
+    receiver: &Receiver<Block>,
+    audio: &broadcast::Sender<Encoded>,
     stop: &AtomicBool,
     status: &Mutex<Option<String>>,
 ) {
     let mut encoded = Vec::new();
+    // On the grid: the first block is cut to start there.
+    let mut next = 0;
     let mut failing = false;
-    let mut publish = |result: Result<(), encoder::EncodeError>, encoded: &[u8]| {
-        match result {
-            Ok(()) => {
-                if (failing || !encoded.is_empty())
-                    && let Ok(mut status) = status.lock()
-                {
-                    *status = None;
+    let mut publish =
+        |result: Result<(), encoder::EncodeError>, encoded: &[u8], end: Option<u64>| {
+            match result {
+                Ok(()) => {
+                    if (failing || !encoded.is_empty())
+                        && let Ok(mut status) = status.lock()
+                    {
+                        *status = None;
+                    }
+                    failing = false;
                 }
-                failing = false;
+                // Between two attempts of an external encoder: still failing.
+                Err(encoder::EncodeError::Waiting) => return,
+                Err(error) => {
+                    if !failing {
+                        tracing::error!(profile = name, %error, "encoding failed");
+                    }
+                    if let Ok(mut status) = status.lock() {
+                        *status = Some(error.to_string());
+                    }
+                    failing = true;
+                    return;
+                }
             }
-            // Between two attempts of an external encoder: still failing.
-            Err(encoder::EncodeError::Waiting) => return,
-            Err(error) => {
-                if !failing {
-                    tracing::error!(profile = name, %error, "encoding failed");
-                }
-                if let Ok(mut status) = status.lock() {
-                    *status = Some(error.to_string());
-                }
-                failing = true;
-                return;
+            if !encoded.is_empty() {
+                // No subscriber (every output disconnected) is fine.
+                let _ = audio.send(Encoded {
+                    data: Bytes::copy_from_slice(encoded),
+                    end,
+                });
             }
-        }
-        if !encoded.is_empty() {
-            // No subscriber (every output disconnected) is fine.
-            let _ = audio.send(Bytes::copy_from_slice(encoded));
-        }
-    };
+        };
     while !stop.load(Ordering::Relaxed) {
-        let pcm = match receiver.recv_timeout(Duration::from_millis(100)) {
-            Ok(pcm) => pcm,
+        let block = match receiver.recv_timeout(Duration::from_millis(100)) {
+            Ok(block) => block,
             Err(RecvTimeoutError::Timeout) => continue,
             Err(RecvTimeoutError::Disconnected) => break,
         };
         encoded.clear();
-        let result = encoder.encode(&pcm, &mut encoded);
-        publish(result, &encoded);
+        let (pcm, end) = on_grid(&block, &mut next);
+        let result = encoder.encode(pcm, &mut encoded);
+        publish(result, &encoded, Some(end));
     }
-    while let Ok(pcm) = receiver.try_recv() {
+    while let Ok(block) = receiver.try_recv() {
         encoded.clear();
-        let result = encoder.encode(&pcm, &mut encoded);
-        publish(result, &encoded);
+        let (pcm, end) = on_grid(&block, &mut next);
+        let result = encoder.encode(pcm, &mut encoded);
+        publish(result, &encoded, Some(end));
     }
     encoded.clear();
     let result = encoder.flush(&mut encoded);
-    publish(result, &encoded);
+    publish(result, &encoded, None);
+}
+
+/// The audio of `block` to encode, and the master bus frame it ends at.
+/// `next` is the frame the encoder expects. When audio is missing before
+/// `block`, a little more is left out to stay on the [`GRID`].
+fn on_grid<'b>(block: &'b Block, next: &mut u64) -> (&'b [f32], u64) {
+    let frames = (block.audio.len() / INPUT_CHANNELS) as u64;
+    let end = block.start + frames;
+    let skip = (*next % GRID + GRID - block.start % GRID) % GRID;
+    if skip >= frames {
+        // Too short to reach the grid: the next block may.
+        return (&[], end);
+    }
+    *next = end;
+    let skip = usize::try_from(skip).unwrap_or(0) * INPUT_CHANNELS;
+    (&block.audio[skip..], end)
 }
 
 struct RunningOutput {
@@ -286,6 +329,10 @@ pub struct Outputs {
     running: HashMap<u64, RunningOutput>,
     /// The relay network outputs connect through (`heron-engine relay`).
     relay: Option<PathBuf>,
+    /// Where the HLS outputs' folders are.
+    hls_dir: Option<PathBuf>,
+    /// HLS outputs stopping, by folder: the next one there waits for them.
+    closing: HashMap<String, tokio::task::JoinHandle<()>>,
 }
 
 impl Outputs {
@@ -304,6 +351,8 @@ impl Outputs {
             encoders: HashMap::new(),
             running: HashMap::new(),
             relay: None,
+            hls_dir: None,
+            closing: HashMap::new(),
         })
     }
 
@@ -313,9 +362,15 @@ impl Outputs {
         self.relay = relay;
     }
 
+    /// The folder HLS outputs write under (`HERON_HLS_DIR`).
+    pub fn set_hls_dir(&mut self, dir: Option<PathBuf>) {
+        self.hls_dir = dir;
+    }
+
     /// Checks a configuration without applying it.
     pub fn validate(config: &OutputsConfig) -> Result<(), ConfigError> {
         let mut names = std::collections::HashSet::new();
+        let mut folders = std::collections::HashSet::new();
         for profile in &config.encoder_profiles {
             encoder::build(profile)?;
         }
@@ -326,17 +381,36 @@ impl Outputs {
                     reason: "two outputs have this name".to_owned(),
                 });
             }
-            if !config
-                .encoder_profiles
-                .iter()
-                .any(|profile| profile.id == output.encoder_profile_id)
-            {
-                return Err(ConfigError::Output {
-                    output: output.name.clone(),
-                    reason: format!("unknown encoder profile {}", output.encoder_profile_id),
-                });
+            let mut profiles = Vec::new();
+            for id in output.encoder_profile_ids() {
+                match config.encoder_profiles.iter().find(|p| p.id == id) {
+                    Some(profile) => profiles.push(profile),
+                    None => {
+                        return Err(ConfigError::Output {
+                            output: output.name.clone(),
+                            reason: format!("unknown encoder profile {id}"),
+                        });
+                    }
+                }
             }
-            sink_config(output)?;
+            match sink_config(output)? {
+                SinkConfig::Hls(hls) => {
+                    hls::check_profiles(&output.name, &profiles)?;
+                    if !folders.insert(hls.folder) {
+                        return Err(ConfigError::Output {
+                            output: output.name.clone(),
+                            reason: "two HLS outputs have this folder".to_owned(),
+                        });
+                    }
+                }
+                SinkConfig::Icecast(_) if profiles.len() > 1 => {
+                    return Err(ConfigError::Output {
+                        output: output.name.clone(),
+                        reason: "only an HLS output has several encoder profiles".to_owned(),
+                    });
+                }
+                SinkConfig::Icecast(_) => {}
+            }
         }
         Ok(())
     }
@@ -371,7 +445,8 @@ impl Outputs {
         // Encoders run only while an enabled output uses them.
         let wanted: HashMap<u64, &EncoderProfile> = enabled
             .iter()
-            .filter_map(|output| profiles.get(&output.encoder_profile_id))
+            .flat_map(|output| output.encoder_profile_ids())
+            .filter_map(|id| profiles.get(&id))
             .map(|profile| (profile.id, *profile))
             .collect();
         let stale: Vec<u64> = self
@@ -394,17 +469,32 @@ impl Outputs {
                 enabled
                     .iter()
                     .any(|new| new.id == **id && **new == output.config)
-                    && !stale.contains(&output.config.encoder_profile_id)
+                    && !output
+                        .config
+                        .encoder_profile_ids()
+                        .any(|id| stale.contains(&id))
             })
             .map(|(id, _)| *id)
             .collect();
-        self.running.retain(|id, output| {
-            let kept = keep.contains(id);
-            if !kept {
-                output.task.abort();
+        let stopped: Vec<u64> = self
+            .running
+            .keys()
+            .copied()
+            .filter(|id| !keep.contains(id))
+            .collect();
+        self.closing.retain(|_, task| !task.is_finished());
+        let mut closed = Vec::new();
+        for output in stopped.iter().filter_map(|id| self.running.remove(id)) {
+            match sink_config(&output.config) {
+                // It writes its last segment, then ends.
+                Ok(SinkConfig::Hls(hls)) => {
+                    let _ = output.release.try_send(oneshot::channel().0);
+                    self.closing.insert(hls.folder.clone(), output.task);
+                    closed.push(hls.folder);
+                }
+                _ => output.task.abort(),
             }
-            kept
-        });
+        }
 
         for (id, profile) in &wanted {
             if !self.encoders.contains_key(id) {
@@ -417,7 +507,11 @@ impl Outputs {
             if self.running.contains_key(&output.id) {
                 continue;
             }
-            let Some(pipeline) = self.encoders.get(&output.encoder_profile_id) else {
+            let pipelines: Vec<&EncoderPipeline> = output
+                .encoder_profile_ids()
+                .filter_map(|id| self.encoders.get(&id))
+                .collect();
+            let Some(pipeline) = pipelines.first() else {
                 continue;
             };
             let status = Arc::new(OutputStatus::default());
@@ -442,6 +536,26 @@ impl Outputs {
                         release_requests,
                     ))
                 }
+                SinkConfig::Hls(hls) => {
+                    let previous = self.closing.remove(&hls.folder);
+                    let sources = pipelines
+                        .iter()
+                        .map(|pipeline| hls::Source {
+                            kbps: pipeline.info.bitrate_kbps.unwrap_or_default(),
+                            audio: pipeline.audio.clone(),
+                        })
+                        .collect();
+                    self.runtime.spawn(hls::run(
+                        hls,
+                        self.hls_dir.clone(),
+                        output.name.clone(),
+                        sources,
+                        self.metadata_for(output),
+                        Arc::clone(&status),
+                        release_requests,
+                        previous,
+                    ))
+                }
             };
             self.running.insert(
                 output.id,
@@ -452,6 +566,13 @@ impl Outputs {
                     release,
                 },
             );
+        }
+        // An HLS output turned off or removed: so are its files.
+        for folder in closed {
+            if let (Some(task), Some(dir)) = (self.closing.remove(&folder), &self.hls_dir) {
+                let task = self.runtime.spawn(hls::remove(dir.join(&folder), task));
+                self.closing.insert(folder, task);
+            }
         }
         self.config = config.clone();
         Ok(())
@@ -492,7 +613,7 @@ impl Outputs {
 
     /// A copy of the master bus (interleaved stereo at 48 kHz), for a local
     /// monitor. Dropped when the receiver falls behind, like an encoder's.
-    pub fn tap(&self) -> Receiver<Arc<[f32]>> {
+    pub fn tap(&self) -> Receiver<Block> {
         let (sender, receiver) = std::sync::mpsc::sync_channel(ENCODER_QUEUE);
         self.fanout.add(u64::MAX, sender);
         receiver
@@ -520,8 +641,10 @@ impl Outputs {
                         running.status.dropped_chunks.load(Ordering::Relaxed)
                     }),
                     encoder_error: running
-                        .and_then(|_| self.encoders.get(&output.encoder_profile_id))
-                        .and_then(|pipeline| pipeline.error.lock().ok()?.clone()),
+                        .into_iter()
+                        .flat_map(|_| output.encoder_profile_ids())
+                        .filter_map(|id| self.encoders.get(&id))
+                        .find_map(|pipeline| pipeline.error.lock().ok()?.clone()),
                 }
             })
             .collect()
@@ -551,6 +674,7 @@ impl Drop for Outputs {
 
 enum SinkConfig {
     Icecast(IcecastConfig),
+    Hls(HlsConfig),
 }
 
 fn sink_config(output: &OutputConfig) -> Result<SinkConfig, ConfigError> {
@@ -559,9 +683,13 @@ fn sink_config(output: &OutputConfig) -> Result<SinkConfig, ConfigError> {
             &output.name,
             &output.config,
         )?)),
+        OutputKind::Hls => Ok(SinkConfig::Hls(HlsConfig::parse(
+            &output.name,
+            &output.config,
+        )?)),
         kind => Err(ConfigError::Output {
             output: output.name.clone(),
-            reason: format!("{kind:?} outputs arrive in M11; only Icecast is available"),
+            reason: format!("{kind:?} outputs arrive in M11; Icecast and HLS are available"),
         }),
     }
 }
