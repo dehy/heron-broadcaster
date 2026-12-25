@@ -27,7 +27,7 @@ Phones, TVs and browsers listen best through HLS: it survives a change of networ
 - Engine: the programme position carried with the encoded audio, outputs with several encoder profiles, the segmenter and playlists, the end of an output before a handover.
 - API: the HLS output's settings and profiles, the route `heron-hls` reports to, its sessions in the collector.
 - Web: the HLS output's form on the *Outputs* page; the warning on *Certification*.
-- Migrations: the profiles of an output, `AAC 64k`, `AAC 128k` and `AAC 192k`.
+- Migrations: the profiles of an output, `AAC 64k` and `AAC 128k`.
 - Docker: the `hls` volume, the `heron-hls` service and its configuration.
 - Docs: [HLS](../hls.md), [Encoders and outputs](../outputs.md), [Listener statistics](../statistics.md), [Data model](../data-model.md), [API](../api.md), [Upgrading](../upgrading.md), [Monitoring](../monitoring.md), README, CHANGELOG.
 

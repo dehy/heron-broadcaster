@@ -6,8 +6,8 @@ Planned in [M24](roadmap/m24-hls.md): **this page describes the design; it is no
 
 ```
 encoder AAC 64k  ──┐               ┌─ live.m3u8, live-64k.m3u8 (the bitrates)
-encoder AAC 128k ──┼─► HLS output ─┼─ 64k/live.m3u8  + segments      ──► hls volume
-encoder AAC 192k ──┘               └─ 128k/…, 192k/…                        │
+                   ├─► HLS output ─┼─ 64k/live.m3u8  + segments      ──► hls volume
+encoder AAC 128k ──┘               └─ 128k/live.m3u8 + segments             │
                                                                             ▼
         heron-api (listener statistics) ◄── each playlist request ── heron-hls (nginx) ◄── players
 ```
@@ -27,7 +27,7 @@ With the defaults, listeners are about 20 s behind the air.
 
 `HERON_HLS_DIR` is a deployment setting of the engine, never an API one: an output can write and delete only in its own folder there.
 
-A migration adds the `AAC 64k`, `AAC 128k` and `AAC 192k` profiles, the set proposed for a new HLS output.
+A migration adds the `AAC 64k` and `AAC 128k` profiles, the set proposed for a new HLS output: low data, and the normal quality. A station that wants more can add a profile of its own (192 kbps, for instance) to its output; the address given to listeners stays the same.
 
 ## The files
 
