@@ -69,6 +69,41 @@ With Docker Swarm, the engine and `heron-hls` run on the same node, or share the
 
 It allows any website to play the stream (CORS), keeps segments cacheable and playlists not. A CDN in front may cache the segments; **playlists must come from `heron-hls`**, or their listeners are not counted.
 
+### From another server
+
+Another server, nearer to the listeners or with more bandwidth, can serve them without a copy of the files: an nginx there fetches each segment once from `heron-hls`, keeps it, and passes the playlists on, so that the listeners are still counted.
+
+```nginx
+proxy_cache_path /var/cache/nginx/hls keys_zone=hls:10m max_size=2g inactive=10m;
+
+server {
+    listen 80;
+    access_log off;
+
+    # Behind a reverse proxy on that server: its address.
+    # set_real_ip_from 172.18.0.0/16;
+    # real_ip_header X-Forwarded-For;
+
+    proxy_set_header Host hls.example.org;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_ssl_server_name on;
+    proxy_http_version 1.1;
+
+    location ~ \.aac$ {
+        proxy_pass https://hls.example.org;
+        proxy_cache hls;
+        proxy_cache_lock on;
+    }
+
+    # Never cached: they count the listeners.
+    location / {
+        proxy_pass https://hls.example.org;
+    }
+}
+```
+
+Add that server's address to `HERON_HLS_TRUSTED_PROXY` ([Counting listeners](#counting-listeners)). It stops with `heron-hls`: it is not a backup.
+
 ## Low data
 
 The player limits the bitrate: only it knows the network, and what the listener asked for. Without a limit, players take the highest bitrate the connection carries, on mobile data too.
@@ -98,7 +133,7 @@ No access log is written: it would grow by gigabytes a day and hold addresses. T
 
 - A bitrate's playlist opened directly has no session ID: its listeners are told apart by address and player.
 - Many mobile listeners share an address: **distinct listeners** are undercounted there. Concurrent listeners, sessions and listening hours are not.
-- Behind a reverse proxy, set `HERON_HLS_TRUSTED_PROXY` to the address or network (CIDR) it connects from: the listener's address is then the one in its `X-Forwarded-For`. Without it, every listener has the proxy's address: they are still counted, but distinct listeners and countries are wrong.
+- Behind a reverse proxy, set `HERON_HLS_TRUSTED_PROXY` to the address or network (CIDR) it connects from, or to several separated by commas when requests go through several proxies: the listener's address is then the last one in `X-Forwarded-For` that is not theirs. Each proxy must pass on the `X-Forwarded-For` of the one before it: many replace it unless told to trust that proxy. Without it, every listener has the proxy's address: they are still counted, but distinct listeners and countries are wrong.
 - Anyone can read a playlist without playing it, and so be counted, as anyone can open connections to an Icecast server. At most 200,000 players are followed at once.
 
 **[Audience certification](certification.md) does not support HLS.**
