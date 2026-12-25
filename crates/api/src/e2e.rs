@@ -15090,7 +15090,17 @@ async fn exact_times_are_calculated_again_when_the_queue_changes() {
         },
     )
     .await;
-    let picks = admin.get("/rotation/picks?limit=100").await;
+    // Logged just after it is queued, one pick at a time.
+    let picks = eventually("the exact slot logged", Duration::from_secs(10), || async {
+        let picks = admin.get("/rotation/picks?limit=100").await;
+        picks
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|pick| pick["explanation"]["exact"]["at_unix_ms"] == soft_at)
+            .then_some(picks)
+    })
+    .await;
     let exact = picks
         .as_array()
         .unwrap()
