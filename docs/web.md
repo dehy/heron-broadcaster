@@ -183,7 +183,8 @@ On a track's page, the cover is shown with where it comes from (*set by hand*, *
 
 - **Upload** an image (JPEG, PNG or WebP, up to 10 MB), or paste an **image address**;
 - **Search the Cover Art Archive:** the results show with their cover, release, date and country; pick one;
-- **Remove** it: the next source is looked for in the file and its folder.
+- **Remove** it: the next source is looked for in the file and its folder;
+- **NSFW:** mark a sexual or violent image, so that websites and apps can blur it ([NSFW covers](library.md#nsfw-covers)). Heron's own pages do not blur it.
 
 In the track list, the filter *No cover* lists the tracks without one, and *Find covers* (in the **…** menu) looks the selection's albums up on the Cover Art Archive. An unsure search waits on *To do*, at the top of *Missing covers*: each album with its candidates, to pick one or refuse them all.
 
