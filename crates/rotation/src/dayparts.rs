@@ -299,11 +299,11 @@ mod tests {
 
     /// Station times of the instants from `start`, every `step` minutes.
     fn instants(zone: &TimeZone, start: DateTime, hours: i64) -> Vec<(Timestamp, DateTime)> {
-        let start = start.to_zoned(zone.clone()).unwrap().timestamp();
+        let start = start.to_zoned_datetime(zone.clone()).unwrap().timestamp();
         (0..hours * 4)
             .map(|quarter| {
                 let instant = start.checked_add((quarter * 15).minutes()).unwrap();
-                (instant, instant.to_zoned(zone.clone()).datetime())
+                (instant, instant.to_zoned_datetime(zone.clone()).datetime())
             })
             .collect()
     }

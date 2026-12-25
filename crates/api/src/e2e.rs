@@ -11890,7 +11890,7 @@ async fn the_featured_artist_plays_its_track_at_its_times() {
     // The station's clock reads about noon, so they never reach midnight.
     let utc_hour = i32::from(
         jiff::Timestamp::now()
-            .to_zoned(jiff::tz::TimeZone::UTC)
+            .to_zoned_datetime(jiff::tz::TimeZone::UTC)
             .hour(),
     );
     let noon = match utc_hour - 12 {
@@ -11905,7 +11905,7 @@ async fn the_featured_artist_plays_its_track_at_its_times() {
     let station_settings: crate::settings::StationSettings =
         crate::settings::load_for(pool, 1, "station").await.unwrap();
     let tz = station_settings.time_zone();
-    let now = jiff::Timestamp::now().to_zoned(tz.clone());
+    let now = jiff::Timestamp::now().to_zoned_datetime(tz.clone());
     let day = now.weekday().to_monday_one_offset();
     let hour = now.hour();
     let hours =
@@ -12441,8 +12441,8 @@ fn pinned_top(tz: &jiff::tz::TimeZone, now: jiff::Timestamp, extra: Value) -> (V
     let reset = now
         .checked_sub(jiff::SignedDuration::from_mins(61))
         .unwrap()
-        .to_zoned(tz.clone());
-    let here = now.to_zoned(tz.clone());
+        .to_zoned_datetime(tz.clone());
+    let here = now.to_zoned_datetime(tz.clone());
     let mut settings = json!({
         "name": "Top 3", "size": 3, "min_votes": 2, "period": "week",
         "reset_weekday": reset.weekday().to_monday_one_offset(),
@@ -12765,7 +12765,7 @@ async fn tops_are_frozen_then_played_with_their_ranks_hidden() {
         )
         .await;
     assert_eq!(status, StatusCode::OK);
-    let hour = now.to_zoned(tz.clone()).hour();
+    let hour = now.to_zoned_datetime(tz.clone()).hour();
     let (status, body) = admin
         .send(
             Method::PUT,
@@ -13746,7 +13746,7 @@ async fn the_match_opens_every_n_tracks_and_queues_its_winner() {
 
     // Outside its hours: closed, and rotation plays on without a match.
     let today = jiff::Timestamp::now()
-        .to_zoned(jiff::tz::TimeZone::UTC)
+        .to_zoned_datetime(jiff::tz::TimeZone::UTC)
         .weekday()
         .to_monday_one_offset();
     // The day after tomorrow: the test may cross midnight.
@@ -14664,7 +14664,7 @@ async fn exact_time_attempts_are_kept_and_one_can_be_chosen_by_hand() {
     // Its calculations, the first one first.
     let day = jiff::Timestamp::from_millisecond(soft_at)
         .unwrap()
-        .to_zoned(jiff::tz::TimeZone::UTC)
+        .to_zoned_datetime(jiff::tz::TimeZone::UTC)
         .date()
         .to_string();
     // The exact time as the page shows it, and the choice by hand.
@@ -14970,7 +14970,7 @@ async fn exact_times_are_calculated_again_when_the_queue_changes() {
     assert_eq!(status, StatusCode::NO_CONTENT);
     let day = jiff::Timestamp::from_millisecond(soft_at)
         .unwrap()
-        .to_zoned(jiff::tz::TimeZone::UTC)
+        .to_zoned_datetime(jiff::tz::TimeZone::UTC)
         .date()
         .to_string();
     async fn of_day(client: &Client, day: &str, at: i64) -> Vec<Value> {
@@ -15560,7 +15560,7 @@ async fn access_logs_are_read_once_and_exported() {
     read().await;
     assert_eq!(count("SELECT COUNT(*) FROM access_log_gaps").await, 1);
     let today = jiff::Timestamp::now()
-        .to_zoned(jiff::tz::TimeZone::UTC)
+        .to_zoned_datetime(jiff::tz::TimeZone::UTC)
         .date()
         .to_string();
     let days = admin
@@ -15783,7 +15783,7 @@ async fn certification_days_are_delivered_by_ftps() {
 
     // Yesterday's lines, as the reader keeps them, and a gap.
     let today = jiff::Timestamp::now()
-        .to_zoned(jiff::tz::TimeZone::UTC)
+        .to_zoned_datetime(jiff::tz::TimeZone::UTC)
         .date();
     let yesterday = today.yesterday().unwrap();
     let at = |time: &str| format!("{yesterday} {time}");

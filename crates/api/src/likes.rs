@@ -160,12 +160,12 @@ pub struct WeekLikes {
 
 /// The start of the week of `now`: Monday 00:00 in `tz`.
 pub fn week_start(now: Timestamp, tz: &TimeZone) -> ApiResult<Timestamp> {
-    let today = now.to_zoned(tz.clone()).date();
+    let today = now.to_zoned_datetime(tz.clone()).date();
     let monday = today
         .checked_sub(i64::from(today.weekday().to_monday_zero_offset()).days())
         .map_err(|error| ApiError::Internal(error.to_string()))?;
     let start = monday
-        .to_zoned(tz.clone())
+        .to_zoned_datetime(tz.clone())
         .map_err(|error| ApiError::Internal(error.to_string()))?;
     Ok(start.timestamp())
 }

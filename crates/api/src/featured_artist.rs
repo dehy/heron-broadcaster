@@ -162,8 +162,8 @@ pub fn times(
     to: Timestamp,
 ) -> Vec<Timestamp> {
     let mut times = Vec::new();
-    let mut date = from.to_zoned(tz.clone()).date();
-    let last = to.to_zoned(tz.clone()).date();
+    let mut date = from.to_zoned_datetime(tz.clone()).date();
+    let last = to.to_zoned_datetime(tz.clone()).date();
     while date <= last {
         let day = date.weekday().to_monday_one_offset() as u8;
         for hour in 0..24u8 {
@@ -173,7 +173,7 @@ pub fn times(
             for minute in minutes {
                 let Ok(at) = date
                     .at(hour as i8, *minute as i8, 0, 0)
-                    .to_zoned(tz.clone())
+                    .to_zoned_datetime(tz.clone())
                 else {
                     continue;
                 };
@@ -239,7 +239,7 @@ pub(crate) async fn artist_at(
 ) -> ApiResult<Option<(u64, String)>> {
     let settings = load_settings(pool, station_id).await?;
     let tz = time_zone(pool, station_id).await?;
-    let key = settings.by.key(at.to_zoned(tz).date());
+    let key = settings.by.key(at.to_zoned_datetime(tz).date());
     Ok(planned(pool, station_id, settings.by, key, key)
         .await?
         .remove(&key))
@@ -339,10 +339,12 @@ pub async fn show_times(
     if times.is_empty() {
         return Ok(Vec::new());
     }
-    let first = settings.by.key(times[0].to_zoned(tz.clone()).date());
+    let first = settings
+        .by
+        .key(times[0].to_zoned_datetime(tz.clone()).date());
     let last = settings
         .by
-        .key(times[times.len() - 1].to_zoned(tz.clone()).date());
+        .key(times[times.len() - 1].to_zoned_datetime(tz.clone()).date());
     let artists = planned(pool, station_id, settings.by, first, last).await?;
     let picks = show_picks(
         pool,
@@ -354,7 +356,7 @@ pub async fn show_times(
     let mut tracks: HashMap<u64, Vec<u64>> = HashMap::new();
     let mut shown = Vec::new();
     for at in times {
-        let key = settings.by.key(at.to_zoned(tz.clone()).date());
+        let key = settings.by.key(at.to_zoned_datetime(tz.clone()).date());
         let Some((artist, _)) = artists.get(&key) else {
             continue;
         };
@@ -393,17 +395,17 @@ pub async fn public_state(
     let settings = load_settings(pool, station_id).await?;
     let tz = TimeZone::get(timezone).unwrap_or(TimeZone::UTC);
     let now = Timestamp::now();
-    let key = settings.by.key(now.to_zoned(tz.clone()).date());
+    let key = settings.by.key(now.to_zoned_datetime(tz.clone()).date());
     let artist = planned(pool, station_id, settings.by, key, key)
         .await?
         .remove(&key)
         .map(|(_, name)| name);
     let end = now
-        .to_zoned(tz.clone())
+        .to_zoned_datetime(tz.clone())
         .date()
         .tomorrow()
         .ok()
-        .and_then(|day| day.to_zoned(tz.clone()).ok())
+        .and_then(|day| day.to_zoned_datetime(tz.clone()).ok())
         .map_or(now, |day| day.timestamp());
     let next = times(&show.open_week(), &settings.minutes, &tz, now, end)
         .first()
@@ -522,7 +524,7 @@ pub struct Planning {
 
 async fn today(pool: &MySqlPool, station_id: u64) -> ApiResult<Date> {
     let tz = time_zone(pool, station_id).await?;
-    Ok(Timestamp::now().to_zoned(tz).date())
+    Ok(Timestamp::now().to_zoned_datetime(tz).date())
 }
 
 /// The planning: each week (or day) from `from` to `to`, with its artist
@@ -774,12 +776,12 @@ async fn get_featured_day(
     let settings = load_settings(pool, station_id).await?;
     let show = crate::shows::load(pool, station_id, featured_show()).await?;
     let start = date
-        .to_zoned(tz.clone())
+        .to_zoned_datetime(tz.clone())
         .map_err(|error| ApiError::Internal(error.to_string()))?
         .timestamp();
     let end = date
         .tomorrow()
-        .and_then(|day| day.to_zoned(tz.clone()))
+        .and_then(|day| day.to_zoned_datetime(tz.clone()))
         .map_err(|error| ApiError::Internal(error.to_string()))?
         .timestamp();
     let key = settings.by.key(date);
@@ -916,7 +918,7 @@ mod tests {
 
     fn at(text: &str) -> Timestamp {
         format!("{text}[Europe/Paris]")
-            .parse::<jiff::Zoned>()
+            .parse::<jiff::ZonedDateTime>()
             .unwrap()
             .timestamp()
     }

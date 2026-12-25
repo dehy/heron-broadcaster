@@ -579,12 +579,12 @@ impl Library {
 
     /// The schedule playing at `at`: the default one, or another during
     /// its periods.
-    pub fn schedule_at(&self, at: &jiff::Zoned) -> &Schedule {
+    pub fn schedule_at(&self, at: &jiff::ZonedDateTime) -> &Schedule {
         schedule::playing(&self.schedule, &self.schedules, at.datetime())
     }
 
     /// The clock scheduled at `at`, by the schedule playing then.
-    pub fn clock_at(&self, at: &jiff::Zoned) -> Option<&Clock> {
+    pub fn clock_at(&self, at: &jiff::ZonedDateTime) -> Option<&Clock> {
         let day = at.weekday().to_monday_one_offset() as u8;
         let hour = at.hour() as u8;
         self.schedule_at(at)
@@ -705,10 +705,10 @@ impl Library {
     }
 
     /// Station time at `at_ms` (Unix milliseconds).
-    pub fn local(&self, at_ms: i64) -> jiff::Zoned {
+    pub fn local(&self, at_ms: i64) -> jiff::ZonedDateTime {
         Timestamp::from_millisecond(at_ms)
             .unwrap_or(Timestamp::UNIX_EPOCH)
-            .to_zoned(self.time_zone.clone())
+            .to_zoned_datetime(self.time_zone.clone())
     }
 }
 

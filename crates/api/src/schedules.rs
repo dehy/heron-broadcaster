@@ -232,7 +232,7 @@ async fn list_schedules(
     let (default, mut others) = load(&state.pool, station.id()).await?;
     let settings: StationSettings =
         settings::load_for(&state.pool, station.id(), StationSettings::SETTINGS_NAME).await?;
-    let now = jiff::Zoned::now()
+    let now = jiff::ZonedDateTime::now()
         .with_time_zone(settings.time_zone())
         .datetime();
     let active_id = schedule::playing(&default, &others, now).id;

@@ -375,7 +375,9 @@ impl TopSlot {
             } else {
                 date.at((minutes / 60) as i8, (minutes % 60) as i8, 0, 0)
             };
-            day.to_zoned(tz.clone()).ok().map(|zoned| zoned.timestamp())
+            day.to_zoned_datetime(tz.clone())
+                .ok()
+                .map(|zoned| zoned.timestamp())
         };
         Some((at(start)?, at(end)?))
     }
@@ -567,7 +569,7 @@ pub fn openings_of(
         return Vec::new();
     };
     let mut found = Vec::new();
-    let first = from.to_zoned(tz.clone()).date();
+    let first = from.to_zoned_datetime(tz.clone()).date();
     for offset in -1..=days {
         let Ok(date) = first.checked_add(offset.days()) else {
             continue;
@@ -667,7 +669,7 @@ fn reset_on(settings: &TopSettings, tz: &TimeZone, date: Date) -> ApiResult<Time
     let minutes = minutes(&settings.reset_time, false).unwrap_or(0);
     Ok(date
         .at((minutes / 60) as i8, (minutes % 60) as i8, 0, 0)
-        .to_zoned(tz.clone())
+        .to_zoned_datetime(tz.clone())
         .map_err(internal)?
         .timestamp())
 }
@@ -675,7 +677,7 @@ fn reset_on(settings: &TopSettings, tz: &TimeZone, date: Date) -> ApiResult<Time
 /// The week or the month `at` is in: from the last reset to the next. The
 /// last 7 days up to `at` for a top of the last 7 days.
 pub fn period_at(settings: &TopSettings, tz: &TimeZone, at: Timestamp) -> ApiResult<ChartPeriod> {
-    let today = at.to_zoned(tz.clone()).date();
+    let today = at.to_zoned_datetime(tz.clone()).date();
     let (start, next) = match settings.period {
         TopPeriod::Rolling7Days => return Ok(rolling(at, tz)),
         TopPeriod::Week => {
@@ -707,7 +709,7 @@ pub fn period_at(settings: &TopSettings, tz: &TimeZone, at: Timestamp) -> ApiRes
 /// The 7 days before a show opening at `opens`, frozen for it.
 pub fn rolling(opens: Timestamp, tz: &TimeZone) -> ChartPeriod {
     ChartPeriod {
-        key: opens.to_zoned(tz.clone()).date(),
+        key: opens.to_zoned_datetime(tz.clone()).date(),
         from: opens
             .checked_sub(SignedDuration::from_hours(7 * 24))
             .unwrap_or(opens),
@@ -1493,7 +1495,7 @@ fn live_period(
         .find(|(opens, _)| *opens > now);
     let mut period = rolling(now, tz);
     if let Some((opens, _)) = next {
-        period.key = opens.to_zoned(tz.clone()).date();
+        period.key = opens.to_zoned_datetime(tz.clone()).date();
     }
     Ok(period)
 }
@@ -3434,7 +3436,7 @@ mod tests {
 
     fn at(text: &str) -> Timestamp {
         format!("{text}[Europe/Paris]")
-            .parse::<jiff::Zoned>()
+            .parse::<jiff::ZonedDateTime>()
             .unwrap()
             .timestamp()
     }
@@ -3689,7 +3691,7 @@ mod tests {
         let days = openings_of(&tops, 3, &tz, from, 6);
         assert!(
             days.iter()
-                .all(|(opens, _)| opens.to_zoned(tz.clone()).weekday() != Weekday::Sunday)
+                .all(|(opens, _)| opens.to_zoned_datetime(tz.clone()).weekday() != Weekday::Sunday)
         );
         assert_eq!(days.len(), 6);
         assert_eq!(

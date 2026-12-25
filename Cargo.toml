@@ -43,23 +43,23 @@ hmac = "0.13.0"
 hound = "3.5.1"
 # Cover art: decoded and re-encoded in pure Rust (the images stay as they are).
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
-jiff = { version = "0.2.38", default-features = false, features = ["std", "serde", "tzdb-bundle-always", "tzdb-zoneinfo", "tz-system"] }
+jiff = { version = "1.1.1", default-features = false, features = ["std", "serde", "tzdb-bundle-always", "tzdb-zoneinfo", "tz-system"] }
 # An FTPS server for the certification delivery tests.
-libunftp = { version = "0.24.0", default-features = false, features = ["aws_lc_rs"] }
-lofty = "0.25.5"
+libunftp = { version = "0.27.2", default-features = false, features = ["aws_lc_rs"] }
+lofty = "0.26.0"
 # Listener countries from a local GeoIP country database (MaxMind DB format).
-maxminddb = { version = "0.32.0", default-features = false }
-metrics = "0.24.6"
-metrics-exporter-prometheus = { version = "0.18.3", default-features = false }
+maxminddb = { version = "0.34.1", default-features = false }
+metrics = "0.25.1"
+metrics-exporter-prometheus = { version = "0.19.0", default-features = false }
 mp3lame-encoder = "0.3.0"
 opus = "0.4.0"
 futures-util = { version = "0.3", default-features = false, features = ["sink"] }
-notify = "8.2.0"
+notify = "9.0.1"
 percent-encoding = "2.3.2"
 prost = "0.14.4"
 # The QR code of an authenticator app's setup, as SVG.
-qrcode = { version = "0.14.1", default-features = false, features = ["svg"] }
-quick-xml = "0.42.0"
+qrcode = { version = "0.15.0", default-features = false, features = ["svg"] }
+quick-xml = "0.43.0"
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "json", "form", "query"] }
 protox = "0.10.0"
 realfft = "3.5.0"
@@ -81,7 +81,7 @@ sha2 = "0.11.1"
 snap = "1.1.2"
 symphonia = { version = "0.6.1", default-features = false, features = ["opt-simd", "all-meta", "mp1", "mp2", "mp3", "aac", "isomp4", "alac", "aiff", "flac", "ogg", "vorbis", "wav", "pcm", "adpcm"] }
 # Certification deliveries by FTPS (explicit TLS), on tokio and rustls.
-suppaftp = { version = "12.2.1", default-features = false, features = ["tokio-rustls-aws-lc-rs"] }
+suppaftp = { version = "13.1.0", default-features = false, features = ["tokio-rustls-aws-lc-rs"] }
 sqlx = { version = "0.9.0", default-features = false, features = ["runtime-tokio", "mysql", "migrate", "macros"] }
 sysinfo = { version = "0.40.1", default-features = false, features = ["system"] }
 tempfile = "3.27.0"
@@ -101,7 +101,7 @@ unftp-sbe-fs = "0.4.1"
 unicode-normalization = "0.1.25"
 utoipa = "6.0.0"
 utoipa-axum = "0.3.0"
-walkdir = "2.5.0"
+walkdir = "3.1.1"
 # Passkeys. Pure Rust (RustCrypto) since 0.6: no OpenSSL in the images.
 webauthn-rs = "0.6.2"
 

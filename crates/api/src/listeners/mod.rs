@@ -1265,7 +1265,7 @@ fn audience_csv(figures: &audience::AudienceComparison, tz: &jiff::tz::TimeZone)
     let when = |at: Option<i64>| {
         at.and_then(|ms| jiff::Timestamp::from_millisecond(ms).ok())
             .map(|at| {
-                at.to_zoned(tz.clone())
+                at.to_zoned_datetime(tz.clone())
                     .strftime("%Y-%m-%d %H:%M")
                     .to_string()
             })

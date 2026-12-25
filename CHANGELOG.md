@@ -18,6 +18,7 @@ What changed in each release of Heron. Before upgrading, read the release's note
 
 ### Changed
 
+- **Dependencies** are up to date, with their security fixes, except `age` (backup encryption), whose new version changes the backup keys, and FFmpeg, which follows Debian.
 - **The cover images are in a folder of their own** (`HERON_COVERS_FOLDER`, `./data/covers`), owned by `HERON_LIBRARIAN_USER`, instead of the `covers` volume, which every user could write to. Copy the images over before upgrading ([Edge](docs/upgrading.md#edge)).
 
 ### Fixed

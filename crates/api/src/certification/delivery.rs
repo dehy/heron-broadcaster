@@ -839,7 +839,7 @@ async fn send_certification_day(
     stored(&state.pool, station.id(), id).await?;
     let day = parse_day(&input.day)?;
     let tz = time_zone(&state.pool, station.id()).await?;
-    if day > Timestamp::now().to_zoned(tz).date() {
+    if day > Timestamp::now().to_zoned_datetime(tz).date() {
         return Err(ApiError::Invalid(
             "the day is today at the latest".to_owned(),
         ));
@@ -961,7 +961,7 @@ impl Worker {
                 continue;
             }
             let tz = time_zone(&self.pool, station_id).await?;
-            let today = now.to_zoned(tz.clone()).date();
+            let today = now.to_zoned_datetime(tz.clone()).date();
             let time = Time::new(
                 i8::try_from(send_at_min / 60).unwrap_or(0).min(23),
                 i8::try_from(send_at_min % 60).unwrap_or(0),
@@ -971,7 +971,7 @@ impl Worker {
             .map_err(|error| ApiError::Internal(error.to_string()))?;
             let due = today
                 .to_datetime(time)
-                .to_zoned(tz)
+                .to_zoned_datetime(tz)
                 .map_err(|error| ApiError::Internal(error.to_string()))?
                 .timestamp()
                 .as_millisecond();

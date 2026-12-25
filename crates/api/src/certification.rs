@@ -917,11 +917,11 @@ pub async fn purge(pool: &MySqlPool) -> ApiResult<u64> {
 /// The start and end of a day of the station.
 pub(crate) fn day_range(day: Date, tz: &TimeZone) -> ApiResult<(i64, i64)> {
     let start = day
-        .to_zoned(tz.clone())
+        .to_zoned_datetime(tz.clone())
         .map_err(|error| ApiError::Invalid(error.to_string()))?;
     let end = day
         .tomorrow()
-        .and_then(|next| next.to_zoned(tz.clone()))
+        .and_then(|next| next.to_zoned_datetime(tz.clone()))
         .map_err(|error| ApiError::Invalid(error.to_string()))?;
     Ok((
         start.timestamp().as_millisecond(),
@@ -1032,7 +1032,7 @@ async fn certification_days(
     let gaps = gaps(&state.pool, station.id(), from, to).await?;
     let local_day = |ms: i64| {
         Timestamp::from_millisecond(ms)
-            .map(|at| at.to_zoned(tz.clone()).date().to_string())
+            .map(|at| at.to_zoned_datetime(tz.clone()).date().to_string())
             .unwrap_or_default()
     };
     let mut out: Vec<CertificationDay> = Vec::new();
