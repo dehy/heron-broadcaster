@@ -15731,9 +15731,13 @@ fn test_sender() -> crate::certification::DeliverySender {
         .add(CertificateDer::from_pem_slice(ca).unwrap())
         .unwrap();
     crate::certification::DeliverySender::with_tls(
-        rustls::ClientConfig::builder()
-            .with_root_certificates(roots)
-            .with_no_client_auth(),
+        rustls::ClientConfig::builder_with_provider(std::sync::Arc::new(
+            rustls::crypto::aws_lc_rs::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_root_certificates(roots)
+        .with_no_client_auth(),
     )
 }
 
