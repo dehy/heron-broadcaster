@@ -3333,6 +3333,7 @@ const de = {
   "modules.likesOff": "Aus: Es wird nicht abgestimmt, Seite, Spalte und Widgets sind ausgeblendet. Die Stimmen bleiben erhalten.",
   "nav.certification": "Zertifizierung",
   "certification.description": "Die Zugriffsprotokolle der Streaming-Server, jede Minute gelesen und für die Stellen aufbewahrt, die die Online-Reichweite zertifizieren. Hier wird keine Adresse angezeigt: Laden Sie einen Tag herunter, um ihn zu senden.",
+  "certification.noHls": "HLS wird derzeit nicht unterstützt: Hörer von HLS-Ausgängen fehlen in den Tagen, Exporten und Zustellungen unten.",
   "certification.sources": "Zugriffsprotokolle",
   "certification.noServer": "Noch kein Streaming-Server: Fügen Sie einen auf der Seite Ausgänge hinzu.",
   "certification.noLog": "Kein Zugriffsprotokoll gelesen",

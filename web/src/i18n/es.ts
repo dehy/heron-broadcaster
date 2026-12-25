@@ -3333,6 +3333,7 @@ const es = {
   "modules.likesOff": "Desactivado: no se vota, su página, su columna y sus widgets se ocultan. Los votos se conservan.",
   "nav.certification": "Certificación",
   "certification.description": "Los registros de acceso de los servidores de streaming, leídos cada minuto y conservados para los organismos que certifican la audiencia en línea. Aquí no se muestra ninguna dirección: descargue un día para enviarlo.",
+  "certification.noHls": "HLS no es compatible por ahora: los oyentes de las salidas HLS no figuran en los días, las exportaciones ni los envíos de abajo.",
   "certification.sources": "Registros de acceso",
   "certification.noServer": "Aún no hay servidor de streaming: añada uno en la página Salidas.",
   "certification.noLog": "No se lee ningún registro de acceso",

@@ -7,7 +7,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, done, unwrap } from "../api";
-import { Card, ConfirmButton, Empty, ErrorView, Field, Loading, NumberInput, PageHead, Segmented } from "../components/ui";
+import { Banner, Card, ConfirmButton, Empty, ErrorView, Field, Loading, NumberInput, PageHead, Segmented } from "../components/ui";
 import { number, t } from "../i18n";
 import {
   type AccessLogView,
@@ -28,6 +28,7 @@ export function Certification() {
   return (
     <>
       <PageHead title={t("nav.certification")} description={t("certification.description")} />
+      <Banner kind="warn">{t("certification.noHls")}</Banner>
       <Sources />
       <Days />
       <Deliveries />

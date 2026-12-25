@@ -3340,6 +3340,7 @@ const fr = {
   "modules.likesOff": "Désactivé : on ne vote plus, sa page, sa colonne et ses widgets sont masqués. Les votes sont conservés.",
   "nav.certification": "Certification",
   "certification.description": "Les logs d'accès des serveurs de streaming, lus chaque minute et conservés pour les organismes qui certifient l'audience en ligne. Aucune adresse n'est affichée ici : téléchargez une journée pour l'envoyer.",
+  "certification.noHls": "HLS n'est pas pris en charge pour l'instant : les auditeurs des sorties HLS ne figurent ni dans les journées, ni dans les exports, ni dans les envois ci-dessous.",
   "certification.sources": "Logs d'accès",
   "certification.noServer": "Aucun serveur de streaming : ajoutez-en un dans la page Sorties.",
   "certification.noLog": "Aucun log d'accès lu",

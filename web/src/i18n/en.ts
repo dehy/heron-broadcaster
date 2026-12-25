@@ -3331,6 +3331,7 @@ const en = {
   "modules.likesOff": "Off: nothing can be voted on, its page, column and widgets are hidden. The votes are kept.",
   "nav.certification": "Certification",
   "certification.description": "The stream servers' access logs, read once a minute and kept for the bodies that certify online audience. No address is shown here: download a day to send it.",
+  "certification.noHls": "HLS is not supported for now: listeners of HLS outputs are not in the days, the exports or the deliveries below.",
   "certification.sources": "Access logs",
   "certification.noServer": "No stream server yet: add one on the Outputs page.",
   "certification.noLog": "No access log read",
