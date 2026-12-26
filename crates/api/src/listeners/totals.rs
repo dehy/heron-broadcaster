@@ -54,7 +54,9 @@ pub struct Total {
 }
 
 pub(super) fn hour_of(ms: i64, tz: &TimeZone) -> u8 {
-    Timestamp::from_millisecond(ms).map_or(0, |at| at.to_zoned(tz.clone()).hour().unsigned_abs())
+    Timestamp::from_millisecond(ms).map_or(0, |at| {
+        at.to_zoned_datetime(tz.clone()).hour().unsigned_abs()
+    })
 }
 
 /// The local hours a span of time covers.
@@ -243,7 +245,7 @@ pub(super) fn scope_totals(
 /// When a day starts and ends (the next one starts), in Unix ms.
 pub fn day_bounds(day: Date, tz: &TimeZone) -> (i64, i64) {
     let start = |day: Date| {
-        day.to_zoned(tz.clone())
+        day.to_zoned_datetime(tz.clone())
             .map_or(0, |zoned| zoned.timestamp().as_millisecond())
     };
     let next = day.tomorrow().unwrap_or(day);
@@ -254,7 +256,7 @@ pub fn day_bounds(day: Date, tz: &TimeZone) -> (i64, i64) {
 pub fn day_of(ms: i64, tz: &TimeZone) -> Date {
     Timestamp::from_millisecond(ms)
         .unwrap_or(Timestamp::UNIX_EPOCH)
-        .to_zoned(tz.clone())
+        .to_zoned_datetime(tz.clone())
         .date()
 }
 

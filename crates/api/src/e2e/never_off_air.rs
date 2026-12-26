@@ -507,7 +507,7 @@ async fn top30_chart(
     let pool = &station.db.pool;
     modules(admin, json!({"top30": true})).await;
     let today = jiff::Timestamp::now()
-        .to_zoned(jiff::tz::TimeZone::UTC)
+        .to_zoned_datetime(jiff::tz::TimeZone::UTC)
         .weekday()
         .to_monday_one_offset();
     let reset_weekday = (today + 3) % 7 + 1;
@@ -554,7 +554,7 @@ async fn top30_chart(
 
 /// The hours of `show`: the current hour (UTC) today.
 async fn this_hour(admin: &Client, show: &str) {
-    let now = jiff::Timestamp::now().to_zoned(jiff::tz::TimeZone::UTC);
+    let now = jiff::Timestamp::now().to_zoned_datetime(jiff::tz::TimeZone::UTC);
     let (day, hour) = (now.weekday().to_monday_one_offset(), now.hour());
     put_ok(
         admin,
@@ -567,7 +567,7 @@ async fn this_hour(admin: &Client, show: &str) {
 /// The top's show: the current hour (UTC), today's day of the week; none
 /// with `on` off.
 async fn top30_this_hour(admin: &Client, top: &(u64, Value), on: bool) {
-    let now = jiff::Timestamp::now().to_zoned(jiff::tz::TimeZone::UTC);
+    let now = jiff::Timestamp::now().to_zoned_datetime(jiff::tz::TimeZone::UTC);
     let (day, hour) = (now.weekday().to_monday_one_offset(), now.hour());
     let mut settings = top.1.clone();
     settings["slot"] = if on {
@@ -719,7 +719,7 @@ async fn never_off_air_with_every_module_on() {
     // The Top 30 in this hour, the match in the others: an hour belongs to
     // one show.
     let hour = jiff::Timestamp::now()
-        .to_zoned(jiff::tz::TimeZone::UTC)
+        .to_zoned_datetime(jiff::tz::TimeZone::UTC)
         .hour();
     let all_week = [1, 2, 3, 4, 5, 6, 7];
     let mut others = Vec::new();

@@ -299,7 +299,7 @@ fn parse_name(name: &str) -> Option<(Timestamp, Kind)> {
         .ok()?
         .to_datetime()
         .ok()?
-        .to_zoned(jiff::tz::TimeZone::UTC)
+        .to_zoned_datetime(jiff::tz::TimeZone::UTC)
         .ok()?
         .timestamp();
     Some((time, kind))
@@ -1146,7 +1146,7 @@ impl Backups {
         )
         .await?
         .time_zone();
-        let due = last_due(&Timestamp::now().to_zoned(zone), hour, minute)
+        let due = last_due(&Timestamp::now().to_zoned_datetime(zone), hour, minute)
             .map_err(|error| ApiError::Internal(error.to_string()))?;
         let last = self
             .list()?
@@ -1170,7 +1170,11 @@ impl Backups {
 
 /// When the daily backup was last due: today at its time, or yesterday
 /// before it. A daily backup older than that is missing.
-fn last_due(now: &jiff::Zoned, hour: i8, minute: i8) -> Result<jiff::Zoned, jiff::Error> {
+fn last_due(
+    now: &jiff::ZonedDateTime,
+    hour: i8,
+    minute: i8,
+) -> Result<jiff::ZonedDateTime, jiff::Error> {
     let today = now
         .with()
         .hour(hour)
@@ -1541,7 +1545,7 @@ mod tests {
         let at = |time: &str| {
             jiff::civil::DateTime::strptime("%Y-%m-%d %H:%M", time)
                 .unwrap()
-                .to_zoned(zone.clone())
+                .to_zoned_datetime(zone.clone())
                 .unwrap()
         };
         assert_eq!(

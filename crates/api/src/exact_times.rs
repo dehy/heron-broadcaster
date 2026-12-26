@@ -485,7 +485,7 @@ async fn list_exact_times(
     let now = crate::rotation::now_ms();
     let today = Timestamp::from_millisecond(now)
         .map_err(internal)?
-        .to_zoned(zone.clone())
+        .to_zoned_datetime(zone.clone())
         .date();
     let date = match query.day.as_deref() {
         Some(day) => day
@@ -494,14 +494,14 @@ async fn list_exact_times(
         None => today,
     };
     let start = date
-        .to_zoned(zone.clone())
+        .to_zoned_datetime(zone.clone())
         .map_err(internal)?
         .timestamp()
         .as_millisecond();
     let end = date
         .tomorrow()
         .map_err(internal)?
-        .to_zoned(zone.clone())
+        .to_zoned_datetime(zone.clone())
         .map_err(internal)?
         .timestamp()
         .as_millisecond();

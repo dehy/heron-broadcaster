@@ -117,7 +117,10 @@ fn internal(error: jiff::Error) -> ApiError {
 }
 
 fn start_of(date: Date, zone: &TimeZone) -> ApiResult<Timestamp> {
-    Ok(date.to_zoned(zone.clone()).map_err(internal)?.timestamp())
+    Ok(date
+        .to_zoned_datetime(zone.clone())
+        .map_err(internal)?
+        .timestamp())
 }
 
 fn days_before(date: Date, days: u32) -> ApiResult<Date> {
@@ -154,7 +157,7 @@ pub async fn grid(pool: &MySqlPool, request: &GridRequest, now: Timestamp) -> Ap
     )
     .await?;
     let zone = station.time_zone();
-    let today = now.to_zoned(zone.clone()).date();
+    let today = now.to_zoned_datetime(zone.clone()).date();
     let first_day = days_before(today, GRID_DAYS - 1)?;
     let hours_from = days_before(today, request.days - 1)?;
     let start = start_of(first_day.min(hours_from), &zone)?;
@@ -191,7 +194,7 @@ pub async fn grid(pool: &MySqlPool, request: &GridRequest, now: Timestamp) -> Ap
     for (started_at_unix_ms, station_id, source, likes, dislikes) in rows {
         let local = Timestamp::from_millisecond(started_at_unix_ms)
             .map_err(internal)?
-            .to_zoned(zone.clone());
+            .to_zoned_datetime(zone.clone());
         let date = local.date();
         let play = GridPlay {
             started_at_unix_ms,

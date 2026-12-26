@@ -22,6 +22,7 @@ What changed in each release of Heron. Before upgrading, read the release's note
 
 ### Changed
 
+- **Dependencies** are up to date, with their security fixes, except `age` (backup encryption), whose new version changes the backup keys, and FFmpeg, which follows Debian.
 - **A living logo:** the heron blinks now and then, and every 8 seconds a swell goes by on the water under it; nothing moves when the browser asks for reduced motion.
 - **The cover images are in a folder of their own** (`HERON_COVERS_FOLDER`, `./data/covers`), owned by `HERON_LIBRARIAN_USER`, instead of the `covers` volume, which every user could write to. Copy the images over before upgrading ([Edge](docs/upgrading.md#edge)).
 

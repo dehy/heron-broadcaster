@@ -1125,7 +1125,7 @@ async fn name_for(pool: &MySqlPool, medley: &Medley, parts: &[Part]) -> ApiResul
         None => StationSettings::default(),
     };
     let date = jiff::Timestamp::now()
-        .to_zoned(station.time_zone())
+        .to_zoned_datetime(station.time_zone())
         .strftime("%Y-%m-%d")
         .to_string();
     let hooks: Vec<Part> = parts

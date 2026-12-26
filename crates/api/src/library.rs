@@ -599,7 +599,7 @@ fn walk(root: &Path) -> Result<Vec<DiskFile>, ScanError> {
             tracing::warn!(path = %entry.path().display(), "skipping file with a non UTF-8 name");
             continue;
         };
-        match entry.metadata() {
+        match entry.path().metadata() {
             Ok(metadata) => files.push(DiskFile {
                 path,
                 stamp: FileStamp::from_metadata(&metadata),

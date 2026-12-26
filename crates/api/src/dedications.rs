@@ -591,7 +591,7 @@ fn opening(
     if !core_shows::status(week, tz, now).open {
         return None;
     }
-    let today = now.to_zoned(tz.clone()).start_of_day().ok()?;
+    let today = now.to_zoned_datetime(tz.clone()).start_of_day().ok()?;
     let tomorrow = today.tomorrow().ok()?.start_of_day().ok()?;
     Some((today.timestamp(), tomorrow.timestamp()))
 }
@@ -1474,7 +1474,7 @@ pub async fn public_state(
         None => None,
     };
     let midnight = now
-        .to_zoned(tz.clone())
+        .to_zoned_datetime(tz.clone())
         .start_of_day()
         .map_err(internal)?
         .timestamp();

@@ -411,7 +411,7 @@ pub(crate) fn walk(root: &Path) -> Result<Vec<(LibraryPath, FileStamp)>, ImportE
             tracing::warn!(path = %entry.path().display(), "skipping file with a non UTF-8 name");
             continue;
         };
-        if let Ok(metadata) = entry.metadata() {
+        if let Ok(metadata) = entry.path().symlink_metadata() {
             files.push((path, FileStamp::from_metadata(&metadata)));
         }
     }

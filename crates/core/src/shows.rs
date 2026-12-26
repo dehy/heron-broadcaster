@@ -11,7 +11,7 @@
 use std::collections::BTreeMap;
 
 use jiff::tz::TimeZone;
-use jiff::{SignedDuration, Timestamp, Zoned};
+use jiff::{SignedDuration, Timestamp, ZonedDateTime};
 use serde::{Deserialize, Serialize};
 
 use crate::Module;
@@ -515,7 +515,7 @@ impl Week {
         ranges
     }
 
-    fn is_open_at(&self, time: &Zoned) -> bool {
+    fn is_open_at(&self, time: &ZonedDateTime) -> bool {
         let day = time.weekday().to_monday_one_offset() as u8;
         self.is_open(day, time.hour() as u8)
     }
@@ -553,17 +553,17 @@ const HOUR: SignedDuration = SignedDuration::from_hours(1);
 const LOOKAHEAD_HOURS: i64 = 24 * 8;
 
 /// The start of the hour `time` is in, in its time zone.
-fn hour_start(time: &Zoned) -> Zoned {
+fn hour_start(time: &ZonedDateTime) -> ZonedDateTime {
     let rounded = time.with().minute(0).second(0).subsec_nanosecond(0).build();
     rounded.unwrap_or_else(|_| time.clone())
 }
 
-fn at(start: &Zoned, hours: i64) -> Option<Zoned> {
+fn at(start: &ZonedDateTime, hours: i64) -> Option<ZonedDateTime> {
     start
         .timestamp()
         .checked_add(SignedDuration::from_hours(hours))
         .ok()
-        .map(|time| time.to_zoned(start.time_zone().clone()))
+        .map(|time| time.to_zoned_datetime(start.time_zone().clone()))
 }
 
 /// Whether `week` is open at `now`, in `tz`, and its next change.
@@ -571,7 +571,7 @@ pub fn status(week: &Week, tz: &TimeZone, now: Timestamp) -> ShowStatus {
     if week.is_empty() {
         return ShowStatus::default();
     }
-    let start = hour_start(&now.to_zoned(tz.clone()));
+    let start = hour_start(&now.to_zoned_datetime(tz.clone()));
     let open = week.is_open_at(&start);
     let mut closes_at = None;
     let mut next_opening = None;
@@ -605,7 +605,7 @@ pub fn opening(week: &Week, tz: &TimeZone, at: Timestamp) -> Option<(Timestamp, 
         return None;
     }
     let closes = Timestamp::from_millisecond(state.closes_at_unix_ms?).ok()?;
-    let mut start = hour_start(&at.to_zoned(tz.clone()));
+    let mut start = hour_start(&at.to_zoned_datetime(tz.clone()));
     for _ in 0..LOOKAHEAD_HOURS {
         match self::at(&start, -1) {
             Some(before) if week.is_open_at(&before) => start = before,
@@ -621,7 +621,7 @@ pub fn last_opening(week: &Week, tz: &TimeZone, at: Timestamp) -> Option<Timesta
     if week.is_empty() {
         return None;
     }
-    let mut time = hour_start(&at.to_zoned(tz.clone()));
+    let mut time = hour_start(&at.to_zoned_datetime(tz.clone()));
     for _ in 0..LOOKAHEAD_HOURS {
         let before = self::at(&time, -1)?;
         if week.is_open_at(&time) && !week.is_open_at(&before) {
@@ -688,7 +688,7 @@ pub fn changes(
     if week.is_empty() || to <= from {
         return Vec::new();
     }
-    let start = hour_start(&from.to_zoned(tz.clone()));
+    let start = hour_start(&from.to_zoned_datetime(tz.clone()));
     let mut found = Vec::new();
     let last = to.checked_add(lead).unwrap_or(to);
     let mut previous = at(&start, -1).is_some_and(|time| week.is_open_at(&time));
@@ -723,14 +723,14 @@ pub fn changes(
 
 /// `17:00`.
 pub fn hour_text(time: Timestamp, tz: &TimeZone) -> String {
-    let time = time.to_zoned(tz.clone());
+    let time = time.to_zoned_datetime(tz.clone());
     format!("{:02}:{:02}", time.hour(), time.minute())
 }
 
 /// The next opening in a message: `Monday 9 November 17:00`, in one of
 /// [`LANGUAGES`] (English for any other).
 pub fn date_text(time: Timestamp, tz: &TimeZone, language: &str) -> String {
-    let zoned = time.to_zoned(tz.clone());
+    let zoned = time.to_zoned_datetime(tz.clone());
     let day = zoned.weekday().to_monday_zero_offset() as usize;
     let month = zoned.month() as usize - 1;
     let (days, months): (&[&str; 7], &[&str; 12]) = match language {
@@ -953,7 +953,7 @@ mod tests {
         let tz = TimeZone::get("Europe/Paris").unwrap();
         let at = |text: &str| {
             format!("{text}[Europe/Paris]")
-                .parse::<Zoned>()
+                .parse::<ZonedDateTime>()
                 .unwrap()
                 .timestamp()
         };
@@ -1004,7 +1004,7 @@ mod tests {
     fn time(text: &str) -> Timestamp {
         // Local time in Paris.
         format!("{text}[Europe/Paris]")
-            .parse::<Zoned>()
+            .parse::<ZonedDateTime>()
             .unwrap()
             .timestamp()
     }

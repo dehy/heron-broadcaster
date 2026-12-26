@@ -612,7 +612,7 @@ mod tests {
         let tz = station.time_zone();
         let at = |text: &str| {
             format!("{text}[Europe/Paris]")
-                .parse::<jiff::Zoned>()
+                .parse::<jiff::ZonedDateTime>()
                 .unwrap()
                 .timestamp()
         };

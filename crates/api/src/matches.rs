@@ -336,7 +336,7 @@ fn opening(week: &Week, tz: &TimeZone, at: Timestamp) -> Option<(Timestamp, Time
     if !core_shows::status(week, tz, at).open {
         return None;
     }
-    let today = at.to_zoned(tz.clone()).start_of_day().ok()?;
+    let today = at.to_zoned_datetime(tz.clone()).start_of_day().ok()?;
     let tomorrow = today.tomorrow().ok()?.start_of_day().ok()?;
     Some((today.timestamp(), tomorrow.timestamp()))
 }
@@ -414,7 +414,7 @@ pub async fn planner(pool: &MySqlPool, station_id: u64) -> ApiResult<Option<Plan
         Vec::new()
     } else {
         let midnight = Timestamp::now()
-            .to_zoned(tz.clone())
+            .to_zoned_datetime(tz.clone())
             .start_of_day()
             .map_err(internal)?
             .timestamp();
@@ -2342,7 +2342,7 @@ pub async fn public_state(
         .into_iter()
         .next();
     let midnight = Timestamp::now()
-        .to_zoned(tz)
+        .to_zoned_datetime(tz)
         .start_of_day()
         .map_err(internal)?
         .timestamp();

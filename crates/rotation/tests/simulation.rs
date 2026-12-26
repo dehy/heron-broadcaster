@@ -322,7 +322,7 @@ fn paris() -> TimeZone {
 fn start() -> i64 {
     date(2026, 10, 19)
         .at(0, 0, 0, 0)
-        .to_zoned(paris())
+        .to_zoned_datetime(paris())
         .unwrap()
         .timestamp()
         .as_millisecond()
@@ -392,7 +392,7 @@ fn a_week_keeps_tracks_out_of_the_next_dayparts() {
         let daypart = |ms: i64| {
             let local = jiff::Timestamp::from_millisecond(ms)
                 .unwrap()
-                .to_zoned(paris());
+                .to_zoned_datetime(paris());
             let days = local
                 .date()
                 .since((jiff::Unit::Day, date(2026, 1, 1)))
@@ -473,7 +473,7 @@ fn a_week_keeps_tracks_out_of_the_same_daypart_the_next_days() {
     let part = |ms: i64| {
         let local = jiff::Timestamp::from_millisecond(ms)
             .unwrap()
-            .to_zoned(paris());
+            .to_zoned_datetime(paris());
         let day = local
             .date()
             .since((jiff::Unit::Day, date(2026, 1, 1)))
