@@ -31,6 +31,7 @@ import { TryTransition } from "../components/TryTransition";
 import {
   LabelChip,
   LabelsDialog,
+  FlagDialog,
   ProgrammingDialog,
   TagsDialog,
   type TagValues,
@@ -160,6 +161,7 @@ function TrackView({ track, settings }: Readonly<{ track: TrackDetail; settings:
   const [playhead, setPlayhead] = useState<number | null>(null);
   const [editingTags, setEditingTags] = useState(false);
   const [replacing, setReplacing] = useState(false);
+  const [flagging, setFlagging] = useState(false);
 
   useEffect(() => {
     setDraft(normalize(track.overrides));
@@ -284,6 +286,7 @@ function TrackView({ track, settings }: Readonly<{ track: TrackDetail; settings:
               deleting={deleteBusy}
               onQueue={(next) => enqueue.mutate(next)}
               onEditTags={() => setEditingTags(true)}
+              onFlag={() => setFlagging(true)}
               onReplace={() => setReplacing(true)}
               onSwitch={() => setSwitching(track.enabled ? "disable" : "enable")}
               onDelete={() => remove.mutate(undefined)}
@@ -479,6 +482,13 @@ function TrackView({ track, settings }: Readonly<{ track: TrackDetail; settings:
         <TrackLikesCard trackId={track.id} />
         <PlayGrids trackId={track.id} />
       </div>
+      <FlagDialog
+        open={flagging}
+        onClose={() => setFlagging(false)}
+        selection={{ track_ids: [track.id] }}
+        tracks={1}
+        current={track.flag_comment ?? null}
+      />
       <ReplaceFileDialog track={track} open={replacing} onClose={() => setReplacing(false)} />
       <TagsDialog
         open={editingTags}
@@ -774,6 +784,7 @@ function TrackActions({
   deleting,
   onQueue,
   onEditTags,
+  onFlag,
   onReplace,
   onSwitch,
   onDelete,
@@ -782,6 +793,7 @@ function TrackActions({
   deleting: boolean;
   onQueue: (next: boolean) => void;
   onEditTags: () => void;
+  onFlag: () => void;
   onReplace: () => void;
   onSwitch: () => void;
   onDelete: () => void;
@@ -803,6 +815,9 @@ function TrackActions({
           <Icon name="edit" /> {t("track.editTags")}
         </button>
       )}
+      <button type="button" className="btn" onClick={onFlag}>
+        {t("flag.action")}
+      </button>
       <button type="button" className="btn" onClick={onReplace}>
         {t("replace.title")}
       </button>
@@ -827,7 +842,7 @@ function TrackActions({
   );
 }
 
-/** Why the track does not play as it is: deleting, in the trash, missing, silent, disabled, to review. */
+/** Why the track does not play as it is: deleting, in the trash, missing, silent, disabled, flagged, to review. */
 function TrackBanners({
   track,
   deleted,
@@ -888,6 +903,12 @@ function TrackBanners({
         </Banner>
       )}
       {track.silent && <Banner kind="bad">{t("track.silent")}</Banner>}
+      {track.flag_comment != null && (
+        <Banner kind="warn">
+          <strong>{t("flag.banner")}</strong>
+          {track.flag_comment && <div style={{ whiteSpace: "pre-wrap" }}>{track.flag_comment}</div>}
+        </Banner>
+      )}
       {track.points_to_check && <Banner kind="warn">{t("replace.pointsToCheck")}</Banner>}
       {!track.enabled && (
         <Banner kind="warn">
