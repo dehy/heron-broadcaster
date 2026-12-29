@@ -3621,6 +3621,34 @@ async fn track_details_labels_programming_and_tags() {
         "{new_ones}"
     );
     assert_eq!(admin.get("/tracks?new=false&mood=3").await["total"], 1);
+    // Flagged for a check by hand: with a comment, found by the filter.
+    assert_eq!(detail["flag_comment"], Value::Null);
+    let flag = |track: u64, comment: Value| json!({"selection": {"track_ids": [track]}, "flag_comment": comment});
+    let path = "/tracks/programming";
+    let (status, _) = viewer.send(Method::POST, path, flag(a, json!("x"))).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = admin
+        .send(Method::POST, path, flag(a, json!("x".repeat(501))))
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    for (track, comment) in [(a, " Fade cut at 4:10 "), (b, "")] {
+        let (status, _) = admin
+            .send(Method::POST, path, flag(track, json!(comment)))
+            .await;
+        assert_eq!(status, StatusCode::OK);
+    }
+    let detail = admin.get(&format!("/tracks/{a}")).await;
+    assert_eq!(detail["flag_comment"], "Fade cut at 4:10");
+    assert_eq!(detail["mood"], "3", "the rest is kept");
+    assert_eq!(admin.get("/tracks?filter=flagged").await["total"], 2);
+    let (status, _) = admin.send(Method::POST, path, flag(a, Value::Null)).await;
+    assert_eq!(status, StatusCode::OK);
+    let flagged = admin.get("/tracks?filter=flagged").await;
+    assert_eq!(
+        (&flagged["total"], &flagged["items"][0]["flag_comment"]),
+        (&json!(1), &json!("")),
+        "a flag without a comment is still a flag"
+    );
     let by_code = admin.get("/tracks?q=Bulk&sort=sound_code&limit=3").await;
     assert_eq!(
         by_code["items"][0]["sound_code"], "soft",

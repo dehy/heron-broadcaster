@@ -53,6 +53,8 @@ pub enum TrackFilter {
     Disabled,
     /// Identification not confident enough, waiting for review.
     NeedsReview,
+    /// Flagged by hand (docs/api.md#flagged-tracks).
+    Flagged,
     /// Neither a cover of its own nor its album's.
     NoCover,
     /// No intro point (where the vocals start).
@@ -248,6 +250,9 @@ pub struct TrackSummary {
     pub sound_code: Option<String>,
     /// Marked as new by hand, until cleared (docs/api.md#new-tracks).
     pub new: bool,
+    /// Flagged by hand for a careful check: what to check, maybe empty;
+    /// none: not flagged (docs/api.md#flagged-tracks).
+    pub flag_comment: Option<String>,
     /// The lowest and highest peak between the cue points, in dBFS (−72:
     /// that or below); none until computed from the waveform.
     pub level_min_db: Option<f64>,
@@ -385,7 +390,7 @@ impl ListContext {
         self.push_era(query);
         query.push(
             " AS era, CAST(COALESCE(p.bpm, a.bpm) AS DOUBLE) AS bpm, p.mood, p.sound_code,
-              COALESCE(p.is_new, FALSE) AS new,
+              COALESCE(p.is_new, FALSE) AS new, p.flag_comment,
               CAST(l.min_db AS DOUBLE) AS level_min_db, CAST(l.max_db AS DOUBLE) AS level_max_db,
               CAST(COALESCE(p.play_ratio, 10) AS UNSIGNED) AS play_ratio,
               p.dayparts, p.daypart_days,
@@ -564,6 +569,7 @@ impl ListContext {
                 " AND EXISTS (SELECT 1 FROM track_identifications i
                               WHERE i.track_id = t.id AND i.status = 'needs_review')"
             }
+            Some(TrackFilter::Flagged) => " AND p.flag_comment IS NOT NULL",
             Some(TrackFilter::NoCover) => " AND tcv.track_id IS NULL AND acv.album_key IS NULL",
             Some(TrackFilter::NoIntro) => {
                 " AND NOT EXISTS (SELECT 1 FROM track_markers tm
