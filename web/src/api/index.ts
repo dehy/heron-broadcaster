@@ -117,15 +117,15 @@ function toError(error: unknown, response: Response): ApiError {
   return new ApiError(response.status, "http", `The API answered ${response.status}`);
 }
 
-/** The data of a response, or an `ApiError`. */
+/** The data of a response (none for a 204), or an `ApiError`. */
 export async function unwrap<T>(
   result: Promise<{ data?: T; error?: unknown; response: Response }>,
 ): Promise<T> {
   const { data, error, response } = await result;
-  if (!response.ok || data === undefined) {
+  if (!response.ok || (data === undefined && response.status !== 204)) {
     throw toError(error, response);
   }
-  return data;
+  return data as T;
 }
 
 /** For answers without a body (204). */
