@@ -293,7 +293,10 @@ main() {
             compose restart heron-engine >/dev/null
         else
             # No clean shutdown: the queue saved every 5 s is all there is.
+            # Waits for its end: a start before that does nothing.
+            engine=$(compose ps -q heron-engine)
             compose kill heron-engine >/dev/null
+            docker wait "$engine" >/dev/null
             compose start heron-engine >/dev/null
         fi
         start=$(date +%s)
