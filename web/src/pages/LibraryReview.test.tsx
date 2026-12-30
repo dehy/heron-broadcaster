@@ -73,7 +73,7 @@ function show(detail: Detail, more: Record<string, unknown> = {}, onClose = vi.f
     "POST /api/v1/tracks/{id}/review/preview": () => ({ id: 50 }),
     "POST /api/v1/tracks/{id}/review/apply": () => ({ id: ++next }),
     "POST /api/v1/tracks/{id}/review/search": () => ({ id: ++next }),
-    "POST /api/v1/tracks/{id}/review/keep": {},
+    "POST /api/v1/tracks/{id}/review/keep": undefined,
     "POST /api/v1/tracks/tags": () => ({ id: ++next }),
     "POST /api/v1/tracks/tag-overrides": {},
     "POST /api/v1/tracks/delete": () => ({ id: ++next }),
