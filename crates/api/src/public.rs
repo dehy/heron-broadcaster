@@ -20,6 +20,7 @@ use utoipa_axum::routes;
 use crate::app::AppState;
 use crate::engine::{DeckName, PlayerState, unix_ms};
 use crate::error::{ApiError, ApiResult, ErrorBody};
+use crate::settings::{self, StationSettings};
 use crate::stations::Station;
 
 /// What plays on air.
@@ -117,6 +118,8 @@ pub struct PublicQueue {
 
 /// The most upcoming tracks sent or shown.
 pub const MAX_UPCOMING: usize = 10;
+/// The most plays shown.
+pub const MAX_HISTORY: u32 = 50;
 
 /// The tracks waiting, in airing order: the music only (no tracks that send
 /// no metadata), at most [`MAX_UPCOMING`], with their planned start. Each
@@ -348,14 +351,16 @@ pub async fn now_playing_of(state: &AppState, station: &Station) -> NowPlaying {
 }
 
 /// What comes next, in airing order: the music only (no FX player, no
-/// tracks that send no metadata), at most 10. No sign-in needed; any
-/// website may read it.
+/// tracks that send no metadata), at most the station's `public_next`. No
+/// sign-in needed; any website may read it.
 #[utoipa::path(get, path = "/public/queue", tag = "public", security(()),
-    responses((status = 200, body = PublicQueue)))]
+    responses((status = 200, body = PublicQueue), (status = "5XX", body = ErrorBody)))]
 async fn public_queue(
     State(state): State<AppState>,
     station: Station,
-) -> ([(header::HeaderName, &'static str); 1], Json<PublicQueue>) {
+) -> ApiResult<([(header::HeaderName, &'static str); 1], Json<PublicQueue>)> {
+    let settings: StationSettings =
+        settings::load_for(&state.pool, station.id(), StationSettings::SETTINGS_NAME).await?;
     let now = unix_ms(SystemTime::now());
     let mut upcoming: Vec<UpcomingTrack> = station
         .engine
@@ -365,22 +370,24 @@ async fn public_queue(
         .map(|player| {
             upcoming(player, now)
                 .into_iter()
+                .take(usize::from(settings.public_next))
                 .map(|(_, track)| track)
                 .collect()
         })
         .unwrap_or_default();
     fill_details(&state.pool, station.id(), &mut upcoming).await;
-    (
+    Ok((
         [(header::CACHE_CONTROL, "public, max-age=5")],
         Json(PublicQueue {
             upcoming,
             server_time_unix_ms: now,
         }),
-    )
+    ))
 }
 
 /// What was played, most recent first, the FX player and tracks that send no
-/// metadata (jingles) left out. No sign-in needed; any website may read it.
+/// metadata (jingles) left out: the station's `public_previous` latest plays,
+/// which `before` does not go past. No sign-in needed; any website may read it.
 #[utoipa::path(get, path = "/public/history", tag = "public", security(()),
     params(PublicHistoryQuery),
     responses((status = 200, body = Vec<PublicPlay>), (status = "4XX", body = ErrorBody)))]
@@ -393,9 +400,11 @@ async fn public_history(
     Json<Vec<PublicPlay>>,
 )> {
     let limit = query.limit.unwrap_or(20);
-    if !(1..=50).contains(&limit) {
-        return Err(ApiError::BadRequest("limit is 1 to 50".to_owned()));
+    if !(1..=MAX_HISTORY).contains(&limit) {
+        return Err(ApiError::BadRequest(format!("limit is 1 to {MAX_HISTORY}")));
     }
+    let settings: StationSettings =
+        settings::load_for(&state.pool, station.id(), StationSettings::SETTINGS_NAME).await?;
     let mut sql = sqlx::QueryBuilder::new(
         "SELECT h.track_id, COALESCE(h.artist, t.artist) AS artist,
                 COALESCE(h.title, t.title) AS title, t.album,
@@ -409,14 +418,13 @@ async fn public_history(
     sql.push_bind(station.id())
         .push(" AND NOT ")
         .push(NO_METADATA);
-    if let Some(before) = query.before {
-        sql.push(" AND h.started_at < FROM_UNIXTIME(")
-            .push_bind(before as f64 / 1_000.0)
-            .push(")");
-    }
     sql.push(" ORDER BY h.started_at DESC, h.id DESC LIMIT ")
-        .push_bind(limit);
+        .push_bind(settings.public_previous);
     let mut plays: Vec<PublicPlay> = sql.build_query_as().fetch_all(&state.pool).await?;
+    if let Some(before) = query.before {
+        plays.retain(|play| play.started_at_unix_ms < before);
+    }
+    plays.truncate(limit as usize);
     let ids: Vec<u64> = plays.iter().filter_map(|play| play.track_id).collect();
     let covers = crate::covers::PublicCovers::load(&state.pool, station.id(), &ids).await?;
     let found = crate::musicbrainz_ids::load(&state.pool, &ids).await?;

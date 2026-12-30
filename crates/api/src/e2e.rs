@@ -6510,8 +6510,26 @@ async fn queue_changes_reach_webhooks_and_the_public_queue() {
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(response.headers()["access-control-allow-origin"], "*");
     let queue: Value = response.json().await.unwrap();
-    assert!(!queue["upcoming"].as_array().unwrap().is_empty(), "{queue}");
+    // Only the next one, until the station shows more, or none.
+    assert_eq!(queue["upcoming"].as_array().unwrap().len(), 1, "{queue}");
     assert_eq!(queue["upcoming"][0]["position"], 0);
+    let shown = async |next: u8| {
+        let (status, _) = admin
+            .send(
+                Method::PUT,
+                "/settings/station",
+                json!({"timezone": "UTC", "public_next": next}),
+            )
+            .await;
+        if status != StatusCode::OK {
+            return Err(status);
+        }
+        let queue = station.client().get("/public/queue").await;
+        Ok(queue["upcoming"].as_array().unwrap().len())
+    };
+    assert!(shown(10).await.unwrap() > 1);
+    assert_eq!(shown(0).await, Ok(0));
+    assert_eq!(shown(11).await, Err(StatusCode::UNPROCESSABLE_ENTITY));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -11034,6 +11052,27 @@ async fn covers_are_set_by_hand_shown_and_backed_up() {
             .unwrap(),
         std::collections::HashSet::from([t[2]])
     );
+    // The latest plays only: `before` does not go past them.
+    let previous = async |number: u8| {
+        let body = json!({"timezone": "Europe/Paris", "public_url": "https://radio.example.org",
+                          "public_previous": number});
+        let (status, _) = admin.send(Method::PUT, "/settings/station", body).await;
+        status
+    };
+    assert_eq!(previous(51).await, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(previous(1).await, StatusCode::OK);
+    let latest = station.client().get("/public/history?limit=50").await;
+    assert_eq!(latest.as_array().unwrap().len(), 1, "{latest}");
+    let before = latest[0]["started_at_unix_ms"].as_i64().unwrap();
+    let older = station
+        .client()
+        .get(&format!("/public/history?before={before}"))
+        .await;
+    assert_eq!(older, json!([]));
+    assert_eq!(previous(0).await, StatusCode::OK);
+    let none = station.client().get("/public/history").await;
+    assert_eq!(none, json!([]));
+    assert_eq!(previous(50).await, StatusCode::OK);
     let plays = station.client().get("/public/history").await;
     let logo_hash: Vec<u8> = sqlx::query_scalar("SELECT logo_hash FROM stations WHERE id = 1")
         .fetch_one(pool)

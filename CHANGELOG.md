@@ -25,6 +25,7 @@ What changed in each release of Heron. Before upgrading, read the release's note
 ### Changed
 
 - **Dependencies** are up to date, with their security fixes, except `age` (backup encryption), whose new version changes the backup keys, and FFmpeg, which follows Debian.
+- **The public queue and history show less by default:** the next song and the 10 latest, instead of 10 songs ahead and the whole history, from which a station's clocks could be worked out. Each station sets its own numbers, 0 for none ([API – Public endpoints](docs/api.md#public-endpoints), [Upgrading](docs/upgrading.md#edge)).
 - **Covers from the Cover Art Archive are saved at their full size** in `cover.jpg` and, with `embed_cover`, in the files, instead of 500 px; covers saved before stay as they are ([Library management – The Cover Art Archive](docs/library.md#the-cover-art-archive)).
 - **A living logo:** the heron blinks now and then, and every 8 seconds a swell goes by on the water under it; nothing moves when the browser asks for reduced motion.
 - **The cover images are in a folder of their own** (`HERON_COVERS_FOLDER`, `./data/covers`), owned by `HERON_LIBRARIAN_USER`, instead of the `covers` volume, which every user could write to. Copy the images over before upgrading ([Edge](docs/upgrading.md#edge)).

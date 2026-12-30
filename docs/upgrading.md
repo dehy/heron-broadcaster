@@ -243,6 +243,8 @@ The scanner reads every track's tags once more, for its MusicBrainz release grou
 
 **The librarian starts working through the library by itself:** after the upgrade it checks every file for [damage](library.md#damaged-files), a few files a second, and identifies the tracks never identified, 10 a minute, with the station's AcoustID key and MusicBrainz ([Identification](library.md#identification)). Nothing is written into the files: what it finds waits on *To do*. Turn `identify_library` off (*Settings › Library*) to stop the identification at any time: nothing it did needs undoing.
 
+**The public queue gives one song and the public history ten**, whatever was read before. A website that shows more needs *Next songs shown* and *Previous songs shown* raised (*Settings › Station*); the most is 10 and 50.
+
 **The cover images move from the `covers` volume to a folder** (`HERON_COVERS_FOLDER`, `./data/covers` by default), owned by `HERON_LIBRARIAN_USER` like the buffer zone: the images no longer make their folder writable by every user. Before deploying the new `docker-compose.yml` (and the new line of `.env.example`), copy the images out of the running API:
 
 ```sh

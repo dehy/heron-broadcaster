@@ -79,6 +79,21 @@ pub struct StationSettings {
     /// lines of the shows' widgets start with it.
     #[serde(default)]
     pub gateway_url: Option<String>,
+    /// Upcoming songs `GET /public/queue` gives, 0 (none) to 10.
+    #[serde(default = "default_public_next")]
+    pub public_next: u8,
+    /// Latest songs `GET /public/history` gives, the one on air included,
+    /// 0 (none) to 50.
+    #[serde(default = "default_public_previous")]
+    pub public_previous: u8,
+}
+
+fn default_public_next() -> u8 {
+    1
+}
+
+fn default_public_previous() -> u8 {
+    10
 }
 
 impl StationSettings {
@@ -108,6 +123,8 @@ impl Default for StationSettings {
             timezone: from_env.or_else(system).unwrap_or_else(|| "UTC".to_owned()),
             public_url: None,
             gateway_url: None,
+            public_next: default_public_next(),
+            public_previous: default_public_previous(),
         }
     }
 }
@@ -819,6 +836,18 @@ async fn put_station(
     user.require(Role::Admin)?;
     settings.public_url = check_public_url("public_url", settings.public_url.take())?;
     settings.gateway_url = check_public_url("gateway_url", settings.gateway_url.take())?;
+    if usize::from(settings.public_next) > crate::public::MAX_UPCOMING {
+        return Err(ApiError::Invalid(format!(
+            "public_next is 0 to {}",
+            crate::public::MAX_UPCOMING
+        )));
+    }
+    if u32::from(settings.public_previous) > crate::public::MAX_HISTORY {
+        return Err(ApiError::Invalid(format!(
+            "public_previous is 0 to {}",
+            crate::public::MAX_HISTORY
+        )));
+    }
     TimeZone::get(&settings.timezone).map_err(|_| {
         ApiError::Invalid(format!(
             "unknown time zone {:?}: use an IANA name such as Europe/Paris",
