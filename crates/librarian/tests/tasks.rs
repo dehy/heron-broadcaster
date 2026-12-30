@@ -354,6 +354,47 @@ async fn a_match_previewed_fixed_then_reviewed_again() {
     assert_eq!(written.title.as_deref(), Some("Fixed"));
     assert_eq!(written.album.as_deref(), Some("Album 8"));
 
+    // A file that cannot be written: Heron keeps the release's tags, says
+    // so, and a rescan does not lose them.
+    let fixed_path = library.join("Band 8/Album 8/02 Fixed.wav");
+    let folder = fixed_path.parent().unwrap();
+    let writable = std::fs::metadata(folder).unwrap().permissions();
+    let mut locked = writable.clone();
+    locked.set_readonly(true);
+    std::fs::set_permissions(folder, locked).unwrap();
+    let kept = ask(
+        pool,
+        &apply([(TagField::Title, Some("Kept".to_owned()))].into()),
+    )
+    .await;
+    let (status, result, error) = run(&runner, pool, kept).await;
+    std::fs::set_permissions(folder, writable).unwrap();
+    assert_eq!(status, "done", "{error:?}");
+    let report: BatchReport = serde_json::from_value(result.unwrap()).unwrap();
+    assert_eq!((report.done, report.skipped.len()), (0, 1), "{report:?}");
+    let read = heron_library::tags::read(&fixed_path).unwrap();
+    assert_eq!(read.tags.title.as_deref(), Some("Fixed"));
+    heron_library::details::save(
+        &mut pool.acquire().await.unwrap(),
+        &roots.covers,
+        track_id,
+        &read,
+        Some(&fixed_path),
+    )
+    .await
+    .unwrap();
+    let title_now = async || -> (String, String) {
+        sqlx::query_as(
+            "SELECT t.title, CAST(i.status AS CHAR) FROM tracks t
+             JOIN track_identifications i ON i.track_id = t.id WHERE t.id = ?",
+        )
+        .bind(track_id)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+    };
+    assert_eq!(title_now().await, ("Kept".into(), "identified".into()));
+
     // An identified track can be reviewed again: the release's tags back.
     let again = ask(pool, &apply(Default::default())).await;
     let (status, _, error) = run(&runner, pool, again).await;
@@ -365,6 +406,7 @@ async fn a_match_previewed_fixed_then_reviewed_again() {
         .await
         .unwrap();
     assert_eq!(path, expected);
+    assert_eq!(title_now().await.0, title, "not hidden by the kept one");
     common::assert_tracks_match_files(pool, library).await;
     db.drop().await;
 }

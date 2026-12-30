@@ -310,6 +310,10 @@ pub(crate) struct ListContext {
 const LIKES_DAYS: u32 = 30;
 const MAX_LIKES_DAYS: u32 = 3_650;
 
+/// The year shown: set by hand, else of first release, else the file's.
+/// Needs the joins of [`ListContext::push_from`].
+const YEAR: &str = "COALESCE(CAST(hy.value AS UNSIGNED), mb.first_release_year, t.year)";
+
 impl ListContext {
     pub async fn load(pool: &sqlx::MySqlPool) -> ApiResult<Self> {
         Ok(Self {
@@ -385,8 +389,9 @@ impl ListContext {
                     CAST(UNIX_TIMESTAMP(h.last_played) * 1000 AS SIGNED) AS last_played_at_unix_ms,
                     CAST(COALESCE(h.plays, 0) AS UNSIGNED) AS play_count,
                     t.codec, t.bitrate_kbps, CAST(t.bitrate_mode AS CHAR) AS bitrate_mode,
-                    COALESCE(mb.first_release_year, t.year) AS year, ",
+                    ",
         );
+        query.push(YEAR).push(" AS year, ");
         self.push_era(query);
         query.push(
             " AS era, CAST(COALESCE(p.bpm, a.bpm) AS DOUBLE) AS bpm, p.mood, p.sound_code,
@@ -413,6 +418,7 @@ impl ListContext {
               LEFT JOIN track_analysis a ON a.track_id = t.id
               LEFT JOIN track_overrides tov ON tov.track_id = t.id
               LEFT JOIN track_musicbrainz mb ON mb.track_id = t.id
+              LEFT JOIN track_tag_overrides hy ON hy.track_id = t.id AND hy.field = 'year'
               LEFT JOIN track_programming p ON p.track_id = t.id
               LEFT JOIN track_covers tcv ON tcv.track_id = t.id
               LEFT JOIN album_covers acv ON acv.album_key = t.album_key
@@ -456,7 +462,7 @@ impl ListContext {
 
     /// The era of the year of first release.
     fn push_era(&self, query: &mut QueryBuilder<sqlx::MySql>) {
-        let year = "COALESCE(mb.first_release_year, t.year)";
+        let year = YEAR;
         if self.settings.eras.is_empty() {
             query.push(format!(
                 "CASE WHEN {year} IS NULL THEN NULL
@@ -638,18 +644,9 @@ impl ListContext {
                     .push_bind(value.clone());
             }
         }
-        for (column, comparison, year) in [
-            (
-                "COALESCE(mb.first_release_year, t.year)",
-                ">=",
-                params.year_min,
-            ),
-            (
-                "COALESCE(mb.first_release_year, t.year)",
-                "<=",
-                params.year_max,
-            ),
-        ] {
+        for (column, comparison, year) in
+            [(YEAR, ">=", params.year_min), (YEAR, "<=", params.year_max)]
+        {
             if let Some(year) = year {
                 query
                     .push(format!(" AND {column} {comparison} "))
@@ -812,8 +809,7 @@ impl ListContext {
                 direction(true)
             )),
             TrackSort::Year => query.push(format!(
-                " ORDER BY COALESCE(mb.first_release_year, t.year) IS NULL,
-                           COALESCE(mb.first_release_year, t.year){0}, t.artist, t.title",
+                " ORDER BY {YEAR} IS NULL, {YEAR}{0}, t.artist, t.title",
                 direction(true)
             )),
             TrackSort::Bpm => query.push(format!(
@@ -1093,10 +1089,13 @@ pub struct TrackDetail {
     pub points_to_check: bool,
     pub analysis: Option<TrackAnalysis>,
     pub overrides: TrackOverrides,
-    /// Tags kept in Heron's database (library setting `write_tags` off),
-    /// shown instead of the file's: `POST /library/tag-overrides/write`
-    /// writes them into the files.
+    /// Tags set by hand that the file does not have (not written yet, or it
+    /// could not be written).
     pub tag_overrides: Vec<TagField>,
+    /// Set by hand, else MusicBrainz's.
+    pub isrc: Option<String>,
+    /// Set by hand, else MusicBrainz's.
+    pub record_label: Option<String>,
     /// Intro, hook and next-track points, from an import.
     pub markers: Option<crate::import::TrackMarkers>,
     pub playout: EffectivePlayout,
@@ -1217,6 +1216,17 @@ async fn get_track(
         .await?
         .into_keys()
         .collect();
+    let (isrc, record_label): (Option<String>, Option<String>) = sqlx::query_as(
+        "SELECT COALESCE(hi.value, mb.isrc), COALESCE(hl.value, mb.record_label)
+         FROM tracks t
+         LEFT JOIN track_musicbrainz mb ON mb.track_id = t.id
+         LEFT JOIN track_tag_overrides hi ON hi.track_id = t.id AND hi.field = 'isrc'
+         LEFT JOIN track_tag_overrides hl ON hl.track_id = t.id AND hl.field = 'record_label'
+         WHERE t.id = ?",
+    )
+    .bind(id)
+    .fetch_one(&state.pool)
+    .await?;
     let markers = crate::import::markers(&state.pool, id).await?;
     let playout = station.queue.playout(id, None).await?;
     let settings: PlayoutSettings =
@@ -1233,6 +1243,8 @@ async fn get_track(
         analysis,
         overrides,
         tag_overrides,
+        isrc,
+        record_label,
         markers,
         playout: EffectivePlayout {
             cue_in_ms: playout.cue_in_ms,

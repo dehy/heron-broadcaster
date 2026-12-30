@@ -1056,7 +1056,8 @@ async fn count_tag_overrides(
     user.require(Role::Admin)?;
     let tracks: i64 = sqlx::query_scalar(
         "SELECT COUNT(DISTINCT o.track_id) FROM track_tag_overrides o
-         JOIN tracks t ON t.id = o.track_id WHERE t.deleted_at IS NULL",
+         JOIN tracks t ON t.id = o.track_id
+         WHERE t.deleted_at IS NULL AND NOT o.in_file AND o.field NOT LIKE 'musicbrainz%'",
     )
     .fetch_one(&state.pool)
     .await?;
@@ -1065,10 +1066,8 @@ async fn count_tag_overrides(
     }))
 }
 
-/// Writes every track's tags kept in Heron's database into its file, as
-/// one `edit` batch that can be undone, whatever the library setting
-/// `write_tags` says: queues a `write_tag_overrides` task. The tags stay
-/// kept in Heron. Admins.
+/// Writes the tags the files could not be given into them, as one `edit`
+/// batch that can be undone: queues a `write_tag_overrides` task. Admins.
 #[utoipa::path(post, path = "/library/tag-overrides/write", tag = "library",
     responses((status = 202, body = LibraryTask), (status = "4XX", body = ErrorBody)))]
 async fn write_tag_overrides(

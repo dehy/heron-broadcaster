@@ -575,17 +575,12 @@ const DETAIL_FIELDS: { field: TagField; label: PlainKey }[] = [
   { field: "mood", label: "library.column.mood" },
 ];
 
-/** The current values of one track, to start the edit from. */
-export type TagValues = Partial<Record<TagField, string | number | null | undefined>>;
-
 export function TagsDialog({
   open,
   onClose,
   selection,
   tracks,
-  current,
-  genres,
-}: DialogProps & { current?: TagValues; genres?: string[] }) {
+}: DialogProps) {
   const reviewOn = useModule("review");
   const [changes, setChanges] = useState<Partial<Record<TagField, Change<string>>>>({});
   const [details, setDetails] = useState<TagField[]>([]);
@@ -604,15 +599,8 @@ export function TagsDialog({
     refetchInterval: (query) =>
       query.state.data?.status === "done" || query.state.data?.status === "failed" ? false : 1000,
   });
-  const library = useQuery({
-    queryKey: ["settings", "library"],
-    queryFn: () => unwrap(api.GET("/api/v1/settings/library")),
-    enabled: open,
-  });
-  // With write_tags off, the tags are kept in Heron: the files are left alone.
-  const keep = library.data?.write_tags === false;
-  // The artist albums are proposed for: the one typed, else the track's.
-  const typedArtist = changes.artist?.kind === "set" ? changes.artist.value : current?.artist?.toString();
+  // The artist albums are proposed for.
+  const typedArtist = changes.artist?.kind === "set" ? changes.artist.value : undefined;
   const fieldValues = () => {
     const set: Record<string, string | null> = {};
     for (const [field, change] of Object.entries(changes)) {
@@ -627,14 +615,6 @@ export function TagsDialog({
     () =>
       unwrap(api.POST("/api/v1/tracks/tags", { body: { selection, set: fieldValues(), from_details: details } })),
     { onSuccess: (result) => setTask(result.id), invalidate: [["library-tasks"]] },
-  );
-  const save = useAction(
-    () => unwrap(api.POST("/api/v1/tracks/tag-overrides", { body: { selection, set: fieldValues() } })),
-    {
-      success: (result) => t("selection.kept", { count: result.tracks }),
-      invalidate: TRACKS,
-      onSuccess: () => onClose(),
-    },
   );
   const finished = status.data?.status === "done" || status.data?.status === "failed";
   const client = useQueryClient();
@@ -664,27 +644,14 @@ export function TagsDialog({
             <button type="button" className="btn" onClick={onClose}>
               {t("common.cancel")}
             </button>
-            {keep ? (
-              <button
-                type="button"
-                className="btn primary"
-                disabled={edited.length === 0 || invalid || save.isPending}
-                onClick={() => save.mutate(undefined)}
-              >
-                {t("selection.keepTags")}
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="btn primary"
-                disabled={
-                  (edited.length === 0 && details.length === 0) || invalid || apply.isPending || library.isPending
-                }
-                onClick={() => apply.mutate(undefined)}
-              >
-                {t("selection.writeTags")}
-              </button>
-            )}
+            <button
+              type="button"
+              className="btn primary"
+              disabled={(edited.length === 0 && details.length === 0) || invalid || apply.isPending}
+              onClick={() => apply.mutate(undefined)}
+            >
+              {t("common.save")}
+            </button>
           </>
         ) : (
           <button type="button" className="btn primary" onClick={onClose}>
@@ -697,24 +664,17 @@ export function TagsDialog({
         <div className="stack">
           <p className="muted small" style={{ margin: 0 }}>
             {tracks > 1 ? t("selection.tagsHelpMany") : t("selection.tagsHelpOne")}{" "}
-            {keep
-              ? t("selection.keptHelp")
-              : rich("selection.tagsUndo", {
-                  link: reviewOn ? <Link to="/to-do?tab=batches">{t("nav.review")}</Link> : t("nav.review"),
-                })}
+            {rich("selection.tagsUndo", {
+              link: reviewOn ? <Link to="/to-do?tab=batches">{t("nav.review")}</Link> : t("nav.review"),
+            })}
           </p>
           <div className="form-grid">
             {TAG_FIELDS.map(({ field, label, number: numeric }) => {
-              const value = current?.[field];
               const name = t(label);
               return (
                 <ChangeField
                   key={field}
-                  label={
-                    value !== undefined && value !== null
-                      ? t("selection.currentValue", { field: name, value: String(value) })
-                      : name
-                  }
+                  label={name}
                   change={changes[field] ?? { kind: "keep" }}
                   onChange={(change) => setChanges((all) => ({ ...all, [field]: change }))}
                   renderInput={(text, set) => {
@@ -733,7 +693,6 @@ export function TagsDialog({
                         type={numeric ? "number" : "text"}
                         min={numeric ? 1 : undefined}
                         value={text}
-                        list={field === "genre" ? "genre-suggestions" : undefined}
                         aria-label={name}
                         onChange={(event) => set(event.target.value)}
                       />
@@ -743,14 +702,6 @@ export function TagsDialog({
               );
             })}
           </div>
-          {genres && genres.length > 0 && (
-            <datalist id="genre-suggestions">
-              {genres.map((genre) => (
-                <option key={genre} value={genre} />
-              ))}
-            </datalist>
-          )}
-          {!keep && (
           <fieldset className="stack" style={{ border: 0, padding: 0, margin: 0 }}>
             <legend className="small">{t("selection.alsoDetails")}</legend>
             <div className="row">
@@ -769,7 +720,6 @@ export function TagsDialog({
             </div>
             <span className="muted small">{t("selection.detailsHelp")}</span>
           </fieldset>
-          )}
         </div>
       ) : (
         <div className="stack">
@@ -803,7 +753,7 @@ export function TagsDialog({
   );
 }
 
-function ScaleSelect({
+export function ScaleSelect({
   values,
   value,
   set,

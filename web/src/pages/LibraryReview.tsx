@@ -486,10 +486,6 @@ export function LibraryReviewDialog({
       });
     if (Object.keys(set).length === 0) {
       done(t("buffer.review.tagsKept", { track: name }));
-    } else if (library.data?.write_tags === false) {
-      await unwrap(api.POST("/api/v1/tracks/tag-overrides", { body: { selection: { track_ids: [id] }, set } }));
-      refresh();
-      done(t("buffer.review.tagsSaved", { track: name }));
     } else {
       run(
         unwrap(api.POST("/api/v1/tracks/tags", { body: { selection: { track_ids: [id] }, set } })),

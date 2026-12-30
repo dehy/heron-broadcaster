@@ -1,10 +1,13 @@
 // @vitest-environment jsdom
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { t } from "../i18n";
+import { ToastProvider } from "../components/ui";
 import { ALL_ON } from "../lib/modules";
+import { UserContext } from "../lib/session";
 import { chooseStation } from "../lib/station";
 import { answer, browserStubs, lenient, renderApp, sent, user } from "../test/render";
 import { Track, annotations, effectiveCues, mixOf as realMixOf } from "./Track";
@@ -115,6 +118,30 @@ describe("Track", () => {
     expect(screen.getByText(t("track.releaseGroup"))).toBeTruthy();
     const artist = screen.getByText("Q15862").closest("a");
     expect(artist?.getAttribute("href")).toBe("https://www.wikidata.org/wiki/Q15862");
+  });
+
+  it("never keeps what is typed for a track on the next one", async () => {
+    page();
+    // Both tracks known already: the page goes from one to the other at once.
+    const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+    client.setQueryData(["track", 7], TRACK);
+    client.setQueryData(["track", 8], { ...TRACK, id: 8, title: "Age of Consent" });
+    cleanup();
+    const at = (id: number) => (
+      <QueryClientProvider client={client}>
+        <ToastProvider>
+          <UserContext.Provider value={user("operator")}>
+            <Track id={id} />
+          </UserContext.Provider>
+        </ToastProvider>
+      </QueryClientProvider>
+    );
+    const { rerender } = render(at(7));
+    const disc = () => screen.getByLabelText(t("selection.discNumber"));
+    fireEvent.change(disc(), { target: { value: "2" } });
+    rerender(at(8));
+    expect(screen.getAllByText("Age of Consent").length).toBeGreaterThan(0);
+    expect(disc()).toHaveProperty("value", "");
   });
 
   it("offers the actions to an operator, not to a viewer", async () => {

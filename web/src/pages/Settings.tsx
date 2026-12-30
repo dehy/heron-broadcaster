@@ -1367,7 +1367,6 @@ function LibraryCard() {
           min_score: current.min_score,
           save_cover: current.save_cover,
           embed_cover: current.embed_cover,
-          write_tags: current.write_tags,
           fetch_covers: current.fetch_covers,
           identify_library: current.identify_library,
           max_upload_mb: current.max_upload_mb,
@@ -1417,18 +1416,6 @@ function LibraryCard() {
                 />
                 {t("settings.embedCover")}
               </label>
-            </div>
-            <div className="stack" style={{ gap: "0.2rem" }}>
-              <label className="check">
-                <input
-                  type="checkbox"
-                  checked={draft.write_tags}
-                  disabled={!isAdmin}
-                  onChange={(e) => set({ write_tags: e.target.checked })}
-                />
-                {t("settings.writeTags")}
-              </label>
-              <span className="muted small">{t("settings.writeTagsHint")}</span>
             </div>
             <div className="stack" style={{ gap: "0.2rem" }}>
               <label className="check">
@@ -1551,7 +1538,7 @@ function LibraryCard() {
   );
 }
 
-/** Writes the tags kept in Heron's database into the files, whatever `write_tags` says. Admins. */
+/** The tags set by hand that the files do not have, to write again. Admins. */
 export function KeptTagsCard() {
   const client = useQueryClient();
   const kept = useQuery({

@@ -5438,7 +5438,7 @@
         "tags": [
           "library"
         ],
-        "summary": "Writes every track's tags kept in Heron's database into its file, as\none `edit` batch that can be undone, whatever the library setting\n`write_tags` says: queues a `write_tag_overrides` task. The tags stay\nkept in Heron. Admins.",
+        "summary": "Writes the tags the files could not be given into them, as one `edit`\nbatch that can be undone: queues a `write_tag_overrides` task. Admins.",
         "operationId": "write_tag_overrides",
         "responses": {
           "202": {
@@ -20118,51 +20118,12 @@
         }
       }
     },
-    "/api/v1/tracks/tag-overrides": {
-      "post": {
-        "tags": [
-          "library"
-        ],
-        "summary": "Edits the tags of the selected tracks in Heron's database only, when\nthe library setting `write_tags` is off: the files are not changed.\nThe values are shown instead of the files' tags, and survive a rescan;\n`POST /library/tag-overrides/write` writes them into the files.\nOperators and admins.",
-        "operationId": "override_tags",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/TagOverrides"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SelectionResult"
-                }
-              }
-            }
-          },
-          "4XX": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/tracks/tags": {
       "post": {
         "tags": [
           "library"
         ],
-        "summary": "Writes tags into the files of the selected tracks (at most 10,000), as\none batch that can be undone: queues a library task for\nheron-librarian. Files are not moved. Operators and admins.",
+        "summary": "Sets tags of the selected tracks (at most 10,000): saved in Heron at\nonce, then written into the files as one batch that can be undone (a\nlibrary task for heron-librarian). A file that cannot be written is in\nthe task's report; Heron keeps its values. Files are not moved.\nOperators and admins.",
         "operationId": "edit_tags",
         "requestBody": {
           "content": {
@@ -29407,13 +29368,6 @@
             "format": "int32",
             "description": "1 to 3650.",
             "minimum": 0
-          },
-          "write_tags": {
-            "type": [
-              "boolean",
-              "null"
-            ],
-            "description": "Write tags edited from the browser into the files (true), or keep\nthem in Heron's database (false)."
           }
         },
         "additionalProperties": false
@@ -29430,7 +29384,6 @@
           "max_upload_mb",
           "min_free_mb",
           "trash_days",
-          "write_tags",
           "fetch_covers",
           "identify_library"
         ],
@@ -29477,10 +29430,6 @@
             "format": "int32",
             "description": "Days deleted tracks stay in the trash.",
             "minimum": 0
-          },
-          "write_tags": {
-            "type": "boolean",
-            "description": "Tags edited from the browser are written into the files; off, they\nare kept in Heron's database and the files are left alone."
           }
         }
       },
@@ -37952,32 +37901,6 @@
           "mood"
         ]
       },
-      "TagOverrides": {
-        "type": "object",
-        "required": [
-          "selection",
-          "set"
-        ],
-        "properties": {
-          "selection": {
-            "$ref": "#/components/schemas/TrackSelection"
-          },
-          "set": {
-            "type": "object",
-            "description": "Fields set to the same value on every track; `null` removes the\nfield. Fields left out keep each track's value. Title, artist,\nalbum, album artist, year, genre, track and disc only.",
-            "additionalProperties": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "propertyNames": {
-              "type": "string"
-            }
-          }
-        },
-        "additionalProperties": false
-      },
       "TagOverridesCount": {
         "type": "object",
         "required": [
@@ -38350,7 +38273,7 @@
           },
           {
             "type": "object",
-            "description": "Writes every track's tags kept in Heron's database\n(`track_tag_overrides`) into its file, as one `edit` batch, whatever\n`write_tags` says. The tags stay kept in Heron.",
+            "description": "Writes every track's tags kept in Heron's database\n(`track_tag_overrides`) into its file, as one `edit` batch.",
             "required": [
               "kind"
             ],
@@ -39286,6 +39209,13 @@
                 },
                 "description": "The releases its identification found, best first."
               },
+              "isrc": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Set by hand, else MusicBrainz's."
+              },
               "markers": {
                 "oneOf": [
                   {
@@ -39321,6 +39251,13 @@
                 "type": "boolean",
                 "description": "Its file was replaced and a point dropped or no offset measured:\nits points want a look, until they are saved."
               },
+              "record_label": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Set by hand, else MusicBrainz's."
+              },
               "station_ratios": {
                 "type": "array",
                 "items": {
@@ -39333,7 +39270,7 @@
                 "items": {
                   "$ref": "#/components/schemas/TagField"
                 },
-                "description": "Tags kept in Heron's database (library setting `write_tags` off),\nshown instead of the file's: `POST /library/tag-overrides/write`\nwrites them into the files."
+                "description": "Tags set by hand that the file does not have (not written yet, or it\ncould not be written)."
               }
             }
           }

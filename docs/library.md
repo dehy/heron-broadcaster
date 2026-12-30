@@ -55,7 +55,7 @@ New files wait in `HERON_STAGING_FOLDER`, one folder per group, until they are i
 
 **Review:** each file is reviewed in a window, one after another (*Review* on its row; ←/→ for the previous and next file, Space to listen, A to accept, S to search, M to give its tags by hand, D to discard). It shows what MusicBrainz found next to the file's own tags, field by field, and lets an operator:
 
-- **accept the match**, after fixing any field in place (the fixes are [tag edits](#editing-tags-from-the-browser) on top of the release's tags);
+- **accept the match**, after fixing any field in place (the fixes are [tag edits](#tags-set-by-hand) on top of the release's tags);
 - **pick another album** among those the file was found on;
 - **search MusicBrainz** by title and artist (an album helps), see [Searching MusicBrainz](#searching-musicbrainz);
 - **give its tags by hand** (not on MusicBrainz: its own tags, edited), the artists and albums of the library proposed while typing;
@@ -135,22 +135,22 @@ Fields MusicBrainz leaves empty keep the file's value. Other tags (genre, commen
 
 The previous tags are kept in `track_tag_changes`, so a change can be undone. Re-tagging keeps the track's ID, and so its analysis, categories and history: the audio did not change.
 
-### Editing tags from the browser
+### Tags set by hand
 
-Title, artist, album, album artist, year, genre, track and disc numbers can be edited from the web UI, on one track or a selection: a field set on a selection takes the same value on every track, fields left alone keep each track's value. The programming details (ISRC, record label, BPM, mood) can be written into the files too, each track's own. Only those fields are written: comments, lyrics, pictures, ReplayGain and the others are kept as they are.
+One rule, wherever a tag is set (a track's page, a selection, a match fixed or given up on *To identify*): **it is saved in Heron's database, always, then written into the file, when it can be.**
 
-The librarian writes them as an `edit` batch, in place: the file is not moved (organizing files it by its new tags, after its dry run) and is not analyzed again. A file changed since the last scan is skipped until the scanner has read it.
+- **On a track's page,** the *Tags and file* tab has them all in one form, with their values: title, artist, album, album artist, year, genre, track and disc numbers, record label, ISRC, BPM and mood. MusicBrainz's value shows under a field that differs, with a button to take it. An emptied field removes the tag.
+- **On a selection,** a field takes the same value on every track, fields left alone keep each track's. Each track's own programming details (ISRC, record label, BPM, mood) can be written into its file too.
 
-### Keeping tags in Heron instead of the files
+The database has the values at once (`track_tag_overrides`; the BPM and the mood are programming details, in `track_programming`), and Heron uses them everywhere: the library, rotation and its separation rules, history, now-playing, webhooks and the stream's metadata. A year, an ISRC or a record label set by hand goes before MusicBrainz's.
 
-With the library setting `write_tags` off (*Settings › Library*, admins), the tag editor saves its fields in Heron's database (`track_tag_overrides`) and leaves the files as they are: for a library shared with other tools, synchronized, backed up by hash, or kept as masters. Only the tags of the `tracks` table are kept this way (title, artist, album, album artist, year, genre, track and disc numbers); the programming details are in Heron already.
+The librarian then writes the files, as an `edit` batch, in place: a file is not moved (organizing files it by its new tags, after its dry run) and is not analyzed again. Only these fields are written: comments, lyrics, pictures, ReplayGain and the others are kept as they are.
 
-- The values show at once everywhere Heron uses a track's tags: the library, rotation and its separation rules, history, now-playing, webhooks and the stream's metadata.
-- The scanner, and the librarian when it writes a file, apply them on top of the tags they read, so they survive a rescan or a file changed on disk. Organizing the library files tracks by them too.
-- A track's page does not warn about them: tags kept in Heron are a normal way to work, not a problem to fix.
-- **Writing them into the files:** *Settings › Library* (admins) has **Write the tags kept in Heron into the files** while some tracks have some, with their number (`POST /api/v1/library/tag-overrides/write`). After a confirmation, the librarian writes each track's kept tags into its file as an `edit` batch, as the tag editor does: in place, the file not moved and not analyzed again, a file changed since the last scan skipped until the scanner has read it. It works whatever `write_tags` says: it is asked for once, on purpose. The tags stay kept in Heron afterwards, so the files and Heron agree, and later edits are kept in Heron as before. Follow it, and undo it, on *To organize*, with the other batches.
-- Turned back on, `write_tags` writes edits into the files again; a field written by the tag editor drops its override, the file has the value now. Edits queued before the setting was turned off fail without touching the files.
-- Imports from the buffer zone and the review screen still write tags into the files they file: `write_tags` is about tags edited on tracks of the library.
+**A file that cannot be written** (missing, read-only, changed since the last scan) loses nothing: Heron keeps the values, applies them on top of what the file says whenever it is read, and files the track by them when the library is organized. The track's page says so, with the reason, and can write again; *Settings › Library* (admins) writes those of every track again (`POST /api/v1/library/tag-overrides/write`). Once the file has a value, Heron follows the file again: a tag changed in it by another tool shows after the next scan.
+
+**A match accepted on *To identify*** follows the same rule: its tags replace those set by hand, and when the file cannot be written, Heron keeps them with the MusicBrainz IDs. These IDs are written into the file by reviewing the track again.
+
+**Undoing an edit** gives the file its previous tags back, and forgets what was set by hand for them. The BPM and the mood stay as they are in Heron.
 
 ### Undoing byte for byte
 
@@ -308,7 +308,7 @@ A track's file can be replaced by a better one (a lossless WAV or FLAC for an MP
 
 **The replacement** is a library task (`staging_replace`), one `replace` batch for the files asked:
 
-1. **Tags:** the old file's tags are written into the new file, whatever their format (ID3, MP4, Vorbis comments, RIFF): title, artists, album, track and disc, date, compilation, MusicBrainz IDs, genre, ISRC, record label, BPM and mood, and its embedded cover when it is a JPEG. Tags [kept in Heron](#keeping-tags-in-heron-instead-of-the-files) stay kept in Heron.
+1. **Tags:** the old file's tags are written into the new file, whatever their format (ID3, MP4, Vorbis comments, RIFF): title, artists, album, track and disc, date, compilation, MusicBrainz IDs, genre, ISRC, record label, BPM and mood, and its embedded cover when it is a JPEG. Tags [kept in Heron](#tags-set-by-hand) stay kept in Heron.
 2. **The old file goes to the trash** (`.heron-trash/<batch>/<its path>`), then the new file is **filed beside it**, under its name with the new file's extension (in its place with the same extension; ` (2)` when the name is taken), and the track points at it (path, hash, size, stamp). Both moves are journaled [like every move](#moves-and-the-journal) and made holding the library lock, so the scanner never sees the track's file go missing. An interrupted replacement is finished or rolled back on startup, never leaving the track without its file. The layout is not applied: [organizing](#reorganizing-an-existing-library) files it like any track.
 3. **Hand-set points shifted by the offset:** the cue overrides (`cue_in_ms`, `cue_out_ms`) and the markers (intro, second intro, hook in and out, next soft and hard). A point outside the new file is dropped. Without an offset (audio confirmed as not the same) they stay as they were. A point dropped, or no offset, marks the track **points to check** (`tracks.points_to_check`), shown on its page until its points are saved again; points all moved by a measured offset need no check. Crossfade overrides are durations and times before the cue-out: they stay.
 4. The new file's hash differs, so it is **analyzed again** (cue-in, cue-out, crossfade point, loudness, waveform, fingerprint) and checked for damage, like any changed file. Until then rotation passes the track over, as any track not analyzed yet.
@@ -336,7 +336,6 @@ docker compose exec heron-librarian heron-librarian settings --set '{"acoustid_k
 | `max_upload_mb` | 2048: largest file accepted by upload |
 | `min_free_mb` | 5120: uploads that would leave less free space on the buffer zone's disk are refused |
 | `trash_days` | 30: days deleted tracks stay in the trash |
-| `write_tags` | true: tags edited from the browser are written into the files; false keeps them in Heron's database ([above](#keeping-tags-in-heron-instead-of-the-files)) |
 | `fetch_covers` | false: albums without a cover are looked up on the Cover Art Archive in the background ([Cover art](#the-cover-art-archive)) |
 | `identify_library` | true: tracks without a MusicBrainz match are identified in the background, and those not on MusicBrainz searched again every 3 months; what is found waits on *To identify* ([above](#identification)) |
 

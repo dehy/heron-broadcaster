@@ -1058,6 +1058,11 @@ const UPGRADES: &[(i64, &str)] = &[
         20271109000000,
         "DELETE FROM station_settings WHERE name IN ('top30', 'show_top30')",
     ),
+    // Settings since removed.
+    (
+        20271229000000,
+        "UPDATE settings SET value = JSON_REMOVE(value, '$.write_tags') WHERE name = 'library'",
+    ),
 ];
 
 /// A row of an older file with a column since renamed, in the new shape:

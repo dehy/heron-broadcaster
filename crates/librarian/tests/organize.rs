@@ -239,7 +239,7 @@ async fn tags_kept_in_heron_file_tracks_without_touching_tags() {
         &tags("Band", "Albm", 1, "One"),
     );
     let track = insert_track(pool, library, "old/a.wav").await;
-    // The album fixed in Heron (write_tags off), not in the file.
+    // The album fixed in Heron that its file does not have.
     sqlx::query(
         "INSERT INTO track_tag_overrides (track_id, field, value) VALUES (?, 'album', 'Album')",
     )

@@ -68,14 +68,13 @@ function show(detail: Detail, more: Record<string, unknown> = {}, onClose = vi.f
   let next = 50;
   answer({
     "GET /api/v1/tracks/{id}": detail,
-    "GET /api/v1/settings/library": { write_tags: true },
+    "GET /api/v1/settings/library": {},
     "GET /api/v1/categories": [{ id: 4, name: "Rock", color: "#f00", type_id: 1, station_ids: [1] }],
     "POST /api/v1/tracks/{id}/review/preview": () => ({ id: 50 }),
     "POST /api/v1/tracks/{id}/review/apply": () => ({ id: ++next }),
     "POST /api/v1/tracks/{id}/review/search": () => ({ id: ++next }),
     "POST /api/v1/tracks/{id}/review/keep": undefined,
     "POST /api/v1/tracks/tags": () => ({ id: ++next }),
-    "POST /api/v1/tracks/tag-overrides": {},
     "POST /api/v1/tracks/delete": () => ({ id: ++next }),
     "POST /api/v1/tracks/categories": {},
     "GET /api/v1/library/tasks/{id}": (options: Options) =>
@@ -155,7 +154,7 @@ describe("LibraryReviewDialog", () => {
 
   it("says the cover follows when only cover.jpg is saved", async () => {
     const onClose = show(track({ identification: { status: "needs_review", reason: "Close", release_mbid: "studio" } as never }), {
-      "GET /api/v1/settings/library": { write_tags: true, save_cover: true, embed_cover: false },
+      "GET /api/v1/settings/library": { save_cover: true, embed_cover: false },
     });
     await albumCell();
     fireEvent.click(button(t("buffer.review.acceptMatch")));
@@ -252,19 +251,6 @@ describe("LibraryReviewDialog", () => {
       { selection: { track_ids: [7] }, set: { title: "Hit", artist: "Someone" } },
     ]);
     expect(sent("POST /api/v1/tracks/{id}/review/keep")).toHaveLength(1);
-  });
-
-  it("keeps the tags given by hand in Heron when it does not write files", async () => {
-    const onClose = show(track({ identification: null, identification_candidates: [] } as never), {
-      "GET /api/v1/settings/library": { write_tags: false },
-    });
-    await screen.findByText(t("buffer.review.notFoundTitle"));
-    fireEvent.click(button(t("buffer.review.manual")));
-    fireEvent.change(screen.getByRole("textbox", { name: t("buffer.tag.title") }), { target: { value: "Hit (Live)" } });
-    await waitFor(() => expect(sent("GET /api/v1/settings/library")).toHaveLength(1));
-    fireEvent.click(button(t("buffer.review.acceptTags")));
-    await waitFor(() => expect(onClose).toHaveBeenCalled());
-    expect(bodies("POST /api/v1/tracks/tag-overrides")).toEqual([{ selection: { track_ids: [7] }, set: { title: "Hit (Live)" } }]);
   });
 
   it("moves a damaged track to the trash, once asked again", async () => {

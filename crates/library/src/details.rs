@@ -4,18 +4,21 @@
 //! library, and the audio properties. Saved by the scanner for new and
 //! changed files, and by the librarian for the files it writes.
 //!
-//! Tags edited while the library setting `write_tags` is off are kept in
-//! `track_tag_overrides` instead of the files: [`save`] applies them on top
-//! of what the file says, so they survive a rescan.
+//! Tags set by hand are saved in `track_tag_overrides` ([`set_by_hand`])
+//! before the librarian writes them into the file. Until the file has them,
+//! [`save`] applies them on top of what it says, so they survive a rescan;
+//! afterwards ([`in_file`]) the file is followed again. A year, an ISRC or
+//! a record label set by hand also goes before MusicBrainz's.
 
 use std::collections::HashMap;
 use std::path::Path;
 
 use heron_core::library::{FieldValues, TagField};
-use sqlx::{MySqlConnection, MySqlPool, Row};
+use sqlx::{MySqlConnection, MySqlPool, QueryBuilder, Row};
 
+use crate::Tags;
 use crate::covers;
-use crate::tags::FileTags;
+use crate::tags::{FileTags, MusicBrainzIds};
 
 /// What the scanner reads from files, stored in `tracks.details_version`.
 /// Tracks read by an older version are read again at the next scan,
@@ -41,6 +44,7 @@ pub async fn save(
     let overrides = overrides(&mut *connection, id).await?;
     let mut read = read.clone();
     apply_overrides(&mut read, &overrides);
+    apply_pending_ids(&mut *connection, id, &mut read.tags.musicbrainz).await?;
     let read = &read;
     let tags = &read.tags;
     let properties = &read.properties;
@@ -91,15 +95,17 @@ pub async fn save(
     }
 }
 
-/// The tags kept in Heron's database for the track `id`.
+/// The tags of the track `id` set by hand that its file does not have.
 pub async fn overrides(
     executor: impl sqlx::MySqlExecutor<'_>,
     id: u64,
 ) -> Result<FieldValues, sqlx::Error> {
-    let rows = sqlx::query("SELECT field, value FROM track_tag_overrides WHERE track_id = ?")
-        .bind(id)
-        .fetch_all(executor)
-        .await?;
+    let rows = sqlx::query(
+        "SELECT field, value FROM track_tag_overrides WHERE track_id = ? AND NOT in_file",
+    )
+    .bind(id)
+    .fetch_all(executor)
+    .await?;
     let mut overrides = FieldValues::new();
     for row in rows {
         if let Some((field, value)) = override_row(&row)? {
@@ -109,12 +115,13 @@ pub async fn overrides(
     Ok(overrides)
 }
 
-/// The overrides of every track that has some, for work on the whole
+/// The [`overrides`] of every track that has some, for work on the whole
 /// library (organizing it).
 pub async fn all_overrides(pool: &MySqlPool) -> Result<HashMap<u64, FieldValues>, sqlx::Error> {
-    let rows = sqlx::query("SELECT track_id, field, value FROM track_tag_overrides")
-        .fetch_all(pool)
-        .await?;
+    let rows =
+        sqlx::query("SELECT track_id, field, value FROM track_tag_overrides WHERE NOT in_file")
+            .fetch_all(pool)
+            .await?;
     let mut all: HashMap<u64, FieldValues> = HashMap::new();
     for row in rows {
         if let Some((field, value)) = override_row(&row)? {
@@ -130,11 +137,216 @@ fn override_row(
     row: &sqlx::mysql::MySqlRow,
 ) -> Result<Option<(TagField, Option<String>)>, sqlx::Error> {
     let name: String = row.try_get("field")?;
+    if name.starts_with(ID_PREFIX) {
+        return Ok(None);
+    }
     let Some(field) = TagField::from_name(&name) else {
         tracing::warn!(field = name, "unknown tag override, ignored");
         return Ok(None);
     };
     Ok(Some((field, row.try_get("value")?)))
+}
+
+/// Tracks written by one statement.
+const CHUNK: usize = 1_000;
+
+/// Saves the values of `set` for `ids`, in the form [`TagField::normalize`]
+/// gives: shown at once, and pending until [`in_file`]. The tempo and the
+/// mood are programming details, saved with the others.
+pub async fn set_by_hand(
+    connection: &mut MySqlConnection,
+    ids: &[u64],
+    set: &FieldValues,
+    user: Option<u64>,
+) -> Result<(), sqlx::Error> {
+    for ids in ids.chunks(CHUNK) {
+        for (&field, value) in set {
+            let value = value.as_deref();
+            if let TagField::Bpm | TagField::Mood = field {
+                let column = field.as_str();
+                let mut query = QueryBuilder::new(format!(
+                    "INSERT INTO track_programming (track_id, {column}) "
+                ));
+                query.push_values(ids, |mut row, id| {
+                    row.push_bind(*id).push_bind(value);
+                });
+                query.push(format!(
+                    " ON DUPLICATE KEY UPDATE {column} = VALUES({column})"
+                ));
+                query.build().execute(&mut *connection).await?;
+                continue;
+            }
+            let mut query = QueryBuilder::new(
+                "INSERT INTO track_tag_overrides (track_id, field, value, updated_by) ",
+            );
+            query.push_values(ids, |mut row, id| {
+                row.push_bind(*id)
+                    .push_bind(field.as_str())
+                    .push_bind(value)
+                    .push_bind(user);
+            });
+            query.push(
+                " ON DUPLICATE KEY UPDATE value = VALUES(value),
+                      updated_by = VALUES(updated_by), in_file = FALSE",
+            );
+            query.build().execute(&mut *connection).await?;
+            let column = match field {
+                TagField::Title => "title",
+                TagField::Artist => "artist",
+                TagField::Album => "album",
+                TagField::AlbumArtist => "album_artist",
+                TagField::Genre => "genre",
+                TagField::Year => "year",
+                TagField::Track => "track_number",
+                TagField::Disc => "disc_number",
+                TagField::Isrc | TagField::RecordLabel | TagField::Bpm | TagField::Mood => {
+                    continue;
+                }
+            };
+            let mut query = QueryBuilder::new(format!("UPDATE tracks SET {column} = "));
+            query.push_bind(value).push(" WHERE id IN (");
+            let mut separated = query.separated(", ");
+            for id in ids {
+                separated.push_bind(*id);
+            }
+            query.push(")");
+            query.build().execute(&mut *connection).await?;
+        }
+    }
+    Ok(())
+}
+
+/// The file of the track `id` has the values of `written` now. A value set
+/// again meanwhile stays pending: its own edit follows.
+pub async fn in_file(
+    connection: &mut MySqlConnection,
+    id: u64,
+    written: &FieldValues,
+) -> Result<(), sqlx::Error> {
+    for (field, value) in written {
+        sqlx::query(
+            "UPDATE track_tag_overrides SET in_file = TRUE
+             WHERE track_id = ? AND field = ? AND value <=> ?",
+        )
+        .bind(id)
+        .bind(field.as_str())
+        .bind(value)
+        .execute(&mut *connection)
+        .await?;
+    }
+    Ok(())
+}
+
+/// The tags a release gives: those a match replaces, even set by hand.
+const RELEASE_FIELDS: [TagField; 7] = [
+    TagField::Title,
+    TagField::Artist,
+    TagField::Album,
+    TagField::AlbumArtist,
+    TagField::Year,
+    TagField::Track,
+    TagField::Disc,
+];
+
+/// Forgets what was set by hand for the tags a release gives.
+pub async fn forget_release_tags(
+    connection: &mut MySqlConnection,
+    id: u64,
+) -> Result<(), sqlx::Error> {
+    let mut query = QueryBuilder::new("DELETE FROM track_tag_overrides WHERE track_id = ");
+    query
+        .push_bind(id)
+        .push(format!(" AND (field LIKE '{ID_PREFIX}%' OR field IN ("));
+    let mut separated = query.separated(", ");
+    for field in RELEASE_FIELDS {
+        separated.push_bind(field.as_str());
+    }
+    query.push("))");
+    query.build().execute(connection).await?;
+    Ok(())
+}
+
+/// Saves the tags of a release for a track whose file could not be
+/// written: `applied`, where it differs from the file's `own`.
+pub async fn keep_release_tags(
+    connection: &mut MySqlConnection,
+    id: u64,
+    own: &Tags,
+    applied: &Tags,
+) -> Result<(), sqlx::Error> {
+    let (own_values, values) = (release_values(own), release_values(applied));
+    let changed: FieldValues = values
+        .into_iter()
+        .filter(|(field, value)| own_values.get(field) != Some(value))
+        .collect();
+    set_by_hand(&mut *connection, &[id], &changed, None).await?;
+    for (name, value) in ids(&applied.musicbrainz) {
+        sqlx::query(
+            "INSERT INTO track_tag_overrides (track_id, field, value) VALUES (?, ?, ?)
+             ON DUPLICATE KEY UPDATE value = VALUES(value), in_file = FALSE",
+        )
+        .bind(id)
+        .bind(format!("{ID_PREFIX}{name}"))
+        .bind(value)
+        .execute(&mut *connection)
+        .await?;
+    }
+    Ok(())
+}
+
+fn release_values(tags: &Tags) -> FieldValues {
+    let number = |number: Option<u32>| number.map(|number| number.to_string());
+    RELEASE_FIELDS
+        .into_iter()
+        .zip([
+            tags.title.clone(),
+            tags.artist.clone(),
+            tags.album.clone(),
+            tags.album_artist.clone(),
+            tags.year().map(|year| year.to_string()),
+            number(tags.track),
+            number(tags.disc),
+        ])
+        .collect()
+}
+
+/// Rows of `track_tag_overrides` holding a MusicBrainz ID instead of a
+/// [`TagField`].
+const ID_PREFIX: &str = "musicbrainz_";
+
+/// The MusicBrainz IDs the `tracks` table has, by name.
+fn ids(ids: &MusicBrainzIds) -> [(&'static str, &Option<String>); 4] {
+    [
+        ("recording", &ids.recording),
+        ("release", &ids.release),
+        ("release_group", &ids.release_group),
+        ("artist", &ids.artist),
+    ]
+}
+
+/// Puts the MusicBrainz IDs the file could not be given in place of its own.
+async fn apply_pending_ids(
+    connection: &mut MySqlConnection,
+    id: u64,
+    ids: &mut MusicBrainzIds,
+) -> Result<(), sqlx::Error> {
+    let pending: Vec<(String, Option<String>)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT field, value FROM track_tag_overrides
+         WHERE track_id = ? AND field LIKE '{ID_PREFIX}%'"
+    )))
+    .bind(id)
+    .fetch_all(connection)
+    .await?;
+    for (field, value) in pending {
+        match field.strip_prefix(ID_PREFIX) {
+            Some("recording") => ids.recording = value,
+            Some("release") => ids.release = value,
+            Some("release_group") => ids.release_group = value,
+            Some("artist") => ids.artist = value,
+            _ => {}
+        }
+    }
+    Ok(())
 }
 
 /// Puts `overrides` in place of what the file says. `None` removes the
@@ -161,7 +373,6 @@ pub fn apply_overrides(read: &mut FileTags, overrides: &FieldValues) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Tags;
 
     #[test]
     fn overrides_replace_the_files_tags() {
