@@ -607,6 +607,17 @@ pub struct ProgrammingChange {
     pub daypart_days: Option<Option<u8>>,
 }
 
+/// A flag's comment, trimmed; refused when it is too long.
+fn checked_comment(comment: Option<&str>) -> ApiResult<Option<String>> {
+    let comment = comment.map(str::trim);
+    if comment.is_some_and(|comment| comment.chars().count() > MAX_FLAG_COMMENT) {
+        return Err(ApiError::Invalid(format!(
+            "flag_comment is at most {MAX_FLAG_COMMENT} characters"
+        )));
+    }
+    Ok(comment.map(str::to_owned))
+}
+
 /// Sets the mood, sound code, new flag, flag and its comment, tempo, play
 /// ratio or own daypart separation of every selected track. Operators and admins.
 #[utoipa::path(post, path = "/tracks/programming", tag = "library",
@@ -655,13 +666,7 @@ async fn apply_programming(
         columns.push(("bpm", None, bpm));
     }
     if let Some(comment) = &change.flag_comment {
-        let comment = comment.as_deref().map(str::trim);
-        if comment.is_some_and(|comment| comment.chars().count() > MAX_FLAG_COMMENT) {
-            return Err(ApiError::Invalid(format!(
-                "flag_comment is at most {MAX_FLAG_COMMENT} characters"
-            )));
-        }
-        columns.push(("flag_comment", comment.map(str::to_owned), None));
+        columns.push(("flag_comment", checked_comment(comment.as_deref())?, None));
     }
     let mut dayparts: Vec<(&str, Option<u8>)> = Vec::new();
     if let Some(value) = change.dayparts {
