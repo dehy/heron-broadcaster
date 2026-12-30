@@ -5,6 +5,7 @@
 // ratio, tags, disable and enable).
 
 import { CoverThumb } from "../components/Cover";
+import { CategoryChips, type CategoryRef, useTrackCategories } from "../components/TrackCategories";
 import { useModule } from "../lib/modules";
 import { StationFilter, useStationFilter, useStations } from "../components/Stations";
 import { LikedCell } from "../components/Likes";
@@ -106,6 +107,7 @@ const RATIO_CHOICES: { value: RatioFilter | ""; label: PlainKey }[] = [
 type Column =
   | "cover"
   | "album"
+  | "categories"
   | "genre"
   | "length"
   | "added"
@@ -127,6 +129,7 @@ type Column =
 const COLUMNS: { value: Column; label: PlainKey }[] = [
   { value: "cover", label: "library.column.cover" },
   { value: "album", label: "library.sort.album" },
+  { value: "categories", label: "library.categories" },
   { value: "genre", label: "library.column.genre" },
   { value: "length", label: "library.length" },
   { value: "added", label: "library.column.added" },
@@ -146,14 +149,20 @@ const COLUMNS: { value: Column; label: PlainKey }[] = [
   { value: "labels", label: "library.column.labels" },
 ];
 
-const DEFAULT_COLUMNS: Column[] = ["cover", "album", "length", "last_played", "plays", "labels"];
-const COLUMNS_KEY = "heron.library.columns";
+const DEFAULT_COLUMNS: Column[] = ["cover", "album", "categories", "length", "last_played", "plays", "labels"];
+const COLUMNS_KEY = "heron.library.columns.2";
+/** Columns chosen before *Categories*, on by default, was one. */
+const OLD_COLUMNS_KEY = "heron.library.columns";
 
-function storedColumns(): Column[] {
+export function storedColumns(): Column[] {
   try {
     const stored: unknown = JSON.parse(localStorage.getItem(COLUMNS_KEY) ?? "null");
     if (Array.isArray(stored)) {
       return COLUMNS.map((c) => c.value).filter((c) => stored.includes(c));
+    }
+    const old: unknown = JSON.parse(localStorage.getItem(OLD_COLUMNS_KEY) ?? "null");
+    if (Array.isArray(old)) {
+      return COLUMNS.map((c) => c.value).filter((c) => c === "categories" || old.includes(c));
     }
   } catch {
     // Unreadable or blocked storage: the defaults.
@@ -417,6 +426,7 @@ export function Library() {
       (likesOn || c.value !== "liked") &&
       columns.includes(c.value),
   );
+  const trackCategories = useTrackCategories(columns.includes("categories") ? items.map((track) => track.id) : []);
 
   return (
     <>
@@ -714,6 +724,7 @@ export function Library() {
                   <Row
                     key={track.id}
                     track={track}
+                    categories={trackCategories.get(track.id)}
                     columns={shown.map((c) => c.value)}
                     showCover={showCover}
                     canQueue={canEdit}
@@ -1083,6 +1094,7 @@ export function bitrate(track: Pick<TrackSummary, "bitrate_kbps" | "bitrate_mode
 
 function Row({
   track,
+  categories,
   columns,
   showCover,
   canQueue,
@@ -1093,6 +1105,7 @@ function Row({
   preview,
 }: Readonly<{
   track: TrackSummary;
+  categories: CategoryRef[] | undefined;
   columns: Column[];
   showCover: boolean;
   canQueue: boolean;
@@ -1110,6 +1123,7 @@ function Row({
   const cells: Record<Column, ReactNode> = {
     cover: <CoverThumb url={track.cover_url} />,
     album: track.album ?? none,
+    categories: categories?.length ? <CategoryChips categories={categories} /> : none,
     genre: track.genre ?? none,
     length: <span className="num">{duration(track.duration_ms)}</span>,
     added: <span className="muted small">{ago(track.added_at_unix_ms)}</span>,

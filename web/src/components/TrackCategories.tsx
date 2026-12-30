@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The categories of the tracks a page shows (decks, queue), each as a chip
+// The categories of the tracks a page shows (decks, queue, track list), each as a chip
 // with its color and name. The live state carries no categories: they are
 // asked once for every track shown (GET /tracks/categories).
 
@@ -15,7 +15,8 @@ export type CategoryRef = Schemas["CategoryRef"];
 export function useTrackCategories(trackIds: readonly (number | null | undefined)[]) {
   const ids = [...new Set(trackIds.filter((id): id is number => id != null))].sort((a, b) => a - b);
   const query = useQuery({
-    queryKey: ["track-categories", ids],
+    // Under *categories*: asked again whenever a category or its tracks change.
+    queryKey: ["categories", "of-tracks", ids],
     enabled: ids.length > 0,
     // Categories change rarely: the queue moving on asks for new tracks only.
     staleTime: 60_000,
