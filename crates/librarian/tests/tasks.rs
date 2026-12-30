@@ -165,7 +165,7 @@ async fn a_release_picked_on_the_review_screen() {
         .insert(album.release_id.clone(), album.musicbrainz());
     state
         .covers
-        .insert(album.release_id.clone(), b"\xff\xd8 cover".to_vec());
+        .insert(album.release_id.clone(), b"\xff\xd8\xff cover".to_vec());
     // The cover is held back until the review is done.
     let gate = std::sync::Arc::new(tokio::sync::Semaphore::new(0));
     state.cover_gate = Some(gate.clone());

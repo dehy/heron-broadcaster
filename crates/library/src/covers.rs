@@ -29,6 +29,8 @@ pub const LARGE: u32 = 600;
 /// The longest side of the thumbnail.
 pub const SMALL: u32 = 96;
 const QUALITY: u8 = 85;
+/// Of an image kept at its full size.
+const FULL_QUALITY: u8 = 95;
 
 /// Images beside a file that are its album's cover, as imports save them.
 const BESIDE: [&str; 3] = ["cover", "folder", "front"];
@@ -121,9 +123,25 @@ pub fn parse_hex(text: &str) -> Option<Hash> {
     Some(hash)
 }
 
-/// Decodes a JPEG, PNG or WebP image and makes its two copies. Blocking:
-/// call it from a blocking thread.
-pub fn encode(bytes: &[u8]) -> Result<Encoded, CoverError> {
+/// The image at its full size, as a JPEG: `bytes` themselves when they are
+/// one, a PNG or WebP image re-encoded. Blocking: call it from a blocking
+/// thread.
+pub fn full_jpeg(bytes: Vec<u8>) -> Result<Vec<u8>, CoverError> {
+    if bytes.len() > MAX_BYTES {
+        return Err(CoverError::TooLarge);
+    }
+    if matches!(image::guess_format(&bytes), Ok(ImageFormat::Jpeg)) {
+        return Ok(bytes);
+    }
+    let encoded = jpeg(&flatten(&decode(&bytes)?), FULL_QUALITY)?;
+    if encoded.len() > MAX_BYTES {
+        return Err(CoverError::TooLarge);
+    }
+    Ok(encoded)
+}
+
+/// Decodes a JPEG, PNG or WebP image, upright.
+fn decode(bytes: &[u8]) -> Result<DynamicImage, CoverError> {
     if bytes.len() > MAX_BYTES {
         return Err(CoverError::TooLarge);
     }
@@ -141,13 +159,20 @@ pub fn encode(bytes: &[u8]) -> Result<Encoded, CoverError> {
     limits.max_image_height = Some(MAX_SIDE);
     limits.max_alloc = Some(512 * 1024 * 1024);
     reader.limits(limits);
-    let decode = |error: image::ImageError| CoverError::Decode(error.to_string());
-    let mut decoder = reader.into_decoder().map_err(decode)?;
+    let unreadable = |error: image::ImageError| CoverError::Decode(error.to_string());
+    let mut decoder = reader.into_decoder().map_err(unreadable)?;
     let orientation = decoder
         .orientation()
         .unwrap_or(image::metadata::Orientation::NoTransforms);
-    let mut found = DynamicImage::from_decoder(decoder).map_err(decode)?;
+    let mut found = DynamicImage::from_decoder(decoder).map_err(unreadable)?;
     found.apply_orientation(orientation);
+    Ok(found)
+}
+
+/// Decodes a JPEG, PNG or WebP image and makes its two copies. Blocking:
+/// call it from a blocking thread.
+pub fn encode(bytes: &[u8]) -> Result<Encoded, CoverError> {
+    let found = decode(bytes)?;
     let (width, height) = found.dimensions();
     if width == 0 || height == 0 {
         return Err(CoverError::Decode("the image is empty".to_owned()));
@@ -159,8 +184,8 @@ pub fn encode(bytes: &[u8]) -> Result<Encoded, CoverError> {
         hash: hash(bytes),
         width,
         height,
-        image: jpeg(&large)?,
-        thumbnail: jpeg(&small)?,
+        image: jpeg(&large, QUALITY)?,
+        thumbnail: jpeg(&small, QUALITY)?,
     })
 }
 
@@ -190,9 +215,9 @@ fn fit(found: &DynamicImage, side: u32, filter: image::imageops::FilterType) -> 
     }
 }
 
-fn jpeg(found: &DynamicImage) -> Result<Vec<u8>, CoverError> {
+fn jpeg(found: &DynamicImage, quality: u8) -> Result<Vec<u8>, CoverError> {
     let mut out = Vec::new();
-    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, QUALITY)
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality)
         .encode_image(found)
         .map_err(|error| CoverError::Decode(error.to_string()))?;
     Ok(out)
@@ -727,6 +752,23 @@ mod tests {
                 .iter()
                 .all(|&channel| channel > 240)
         );
+    }
+
+    #[test]
+    fn a_full_size_jpeg_is_kept_as_it_is_and_a_png_converted() {
+        let original = full_jpeg(png(1500, 1400, false)).unwrap();
+        assert_eq!(image::guess_format(&original).unwrap(), ImageFormat::Jpeg);
+        let read = image::load_from_memory(&original).unwrap();
+        assert_eq!(read.dimensions(), (1500, 1400));
+        assert_eq!(full_jpeg(original.clone()).unwrap(), original);
+        assert!(matches!(
+            full_jpeg(b"%PDF-1.7".to_vec()),
+            Err(CoverError::Unsupported | CoverError::Decode(_))
+        ));
+        assert!(matches!(
+            full_jpeg(vec![0; MAX_BYTES + 1]),
+            Err(CoverError::TooLarge)
+        ));
     }
 
     #[test]

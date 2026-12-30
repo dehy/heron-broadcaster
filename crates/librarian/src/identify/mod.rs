@@ -17,7 +17,7 @@ use std::time::Duration;
 
 use heron_analysis::Chromaprint;
 use heron_core::library::AlbumKind;
-use heron_library::{MusicBrainzIds, Tags};
+use heron_library::{MusicBrainzIds, Tags, covers};
 use matching::{Candidate, Choice, FileMatches};
 use ratelimit::RateLimiter;
 use reqwest::StatusCode;
@@ -31,6 +31,8 @@ const VARIOUS_ARTISTS_ID: &str = "89ad4ac3-39f7-470e-963a-56509c546377";
 const ATTEMPTS: u32 = 6;
 /// The longest wait between two of them.
 const MAX_BACK_OFF: Duration = Duration::from_secs(8);
+/// A full-size cover is several megabytes, from a slow server.
+const COVER_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Base URLs, configurable for mirrors and tests.
 #[derive(Clone, Debug)]
@@ -430,20 +432,55 @@ impl Identifier {
         Ok(artist.wikidata())
     }
 
-    /// The release's front cover (500 px JPEG), if it has one.
+    /// The release's front cover as a JPEG, if it has one: at its full size,
+    /// or the archive's largest copy when the original cannot be kept (too
+    /// large, a PDF) or fetched.
     pub async fn cover(&self, release_id: &str) -> Result<Option<Vec<u8>>, IdentifyError> {
-        let url = format!(
-            "{}/release/{release_id}/front-500",
-            self.endpoints.cover_art
-        );
-        match self
-            .send("Cover Art Archive", &self.cover_art, || self.http.get(&url))
-            .await
-        {
-            Ok(response) => Ok(Some(response.bytes().await?.to_vec())),
-            Err(IdentifyError::Service { status: 404, .. }) => Ok(None),
-            Err(error) => Err(error),
+        match self.cover_copy(release_id, "front").await {
+            Ok(Some(jpeg)) => return Ok(Some(jpeg)),
+            Err(IdentifyError::Service { status: 404, .. }) => return Ok(None),
+            Ok(None) => {}
+            Err(error) => {
+                tracing::warn!(release_id, %error, "cannot fetch the full-size cover");
+            }
         }
+        match self.cover_copy(release_id, "front-1200").await {
+            Err(IdentifyError::Service { status: 404, .. }) => Ok(None),
+            other => other,
+        }
+    }
+
+    /// One size of a release's front cover, `None` when it cannot be kept.
+    async fn cover_copy(
+        &self,
+        release_id: &str,
+        size: &str,
+    ) -> Result<Option<Vec<u8>>, IdentifyError> {
+        let url = format!("{}/release/{release_id}/{size}", self.endpoints.cover_art);
+        let response = self
+            .send("Cover Art Archive", &self.cover_art, || {
+                self.http.get(&url).timeout(COVER_TIMEOUT)
+            })
+            .await?;
+        if response
+            .content_length()
+            .is_some_and(|length| length > covers::MAX_BYTES as u64)
+        {
+            return Ok(None);
+        }
+        let bytes = response.bytes().await?.to_vec();
+        let jpeg = tokio::task::spawn_blocking(move || covers::full_jpeg(bytes)).await;
+        Ok(match jpeg {
+            Ok(Ok(jpeg)) => Some(jpeg),
+            Ok(Err(error)) => {
+                tracing::info!(release_id, size, %error, "cover not kept");
+                None
+            }
+            Err(error) => {
+                tracing::warn!(release_id, size, %error, "cover not read");
+                None
+            }
+        })
     }
 
     /// The address of a release's front cover thumbnail (250 px), for

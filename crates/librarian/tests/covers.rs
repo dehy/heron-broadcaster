@@ -183,3 +183,26 @@ async fn albums_get_covers_or_candidates() {
     assert_eq!(cover(pool, sure).await, caa(2), "kept until one is picked");
     db.drop().await;
 }
+
+/// The original, or its 1200 px copy when the original cannot be kept.
+#[tokio::test]
+async fn covers_are_fetched_at_their_largest() {
+    let mut state = MockState::default();
+    state.covers.insert("large".into(), jpeg(10));
+    state.cover_copies.insert("large".into(), jpeg(11));
+    state.covers.insert("pdf".into(), b"%PDF-1.7".to_vec());
+    state.cover_copies.insert("pdf".into(), jpeg(20));
+    state
+        .covers
+        .insert("huge".into(), vec![0; heron_library::covers::MAX_BYTES + 1]);
+    state.cover_copies.insert("huge".into(), jpeg(30));
+    state.covers.insert("no copy".into(), b"%PDF-1.7".to_vec());
+    let mock = Mock::start(state).await;
+    let identifier =
+        heron_librarian::identify::Identifier::new(mock.endpoints(), String::new(), 0.9).unwrap();
+    assert_eq!(identifier.cover("large").await.unwrap(), Some(jpeg(10)));
+    assert_eq!(identifier.cover("pdf").await.unwrap(), Some(jpeg(20)));
+    assert_eq!(identifier.cover("huge").await.unwrap(), Some(jpeg(30)));
+    assert_eq!(identifier.cover("no%20copy").await.unwrap(), None);
+    assert_eq!(identifier.cover("none").await.unwrap(), None);
+}
