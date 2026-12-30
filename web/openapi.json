@@ -19470,6 +19470,7 @@
                 "silent",
                 "disabled",
                 "needs_review",
+                "flagged",
                 "no_cover",
                 "no_intro",
                 "no_hook",
@@ -20015,7 +20016,7 @@
         "tags": [
           "library"
         ],
-        "summary": "Sets the mood, sound code, new flag, tempo, play ratio or own daypart\nseparation of every selected track. Operators and admins.",
+        "summary": "Sets the mood, sound code, new flag, flag and its comment, tempo, play\nratio or own daypart separation of every selected track. Operators and admins.",
         "operationId": "apply_programming",
         "requestBody": {
           "content": {
@@ -33099,6 +33100,13 @@
             "description": "Their own daypart separation, 0 to 10 (0: off for them), in place\nof their categories', on every station; `null` goes back to their\ncategories'. Missing: kept.",
             "minimum": 0
           },
+          "flag_comment": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Flags them for a careful check by hand, with what to check (at most\n500 characters, may be empty); `null` removes the flag."
+          },
           "mood": {
             "type": [
               "string",
@@ -39479,6 +39487,7 @@
           "silent",
           "disabled",
           "needs_review",
+          "flagged",
           "no_cover",
           "no_intro",
           "no_hook",
@@ -40408,6 +40417,13 @@
               "null"
             ],
             "description": "From the year, on the station's eras (decades by default)."
+          },
+          "flag_comment": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Flagged by hand for a careful check: what to check, maybe empty;\nnone: not flagged (docs/api.md#flagged-tracks)."
           },
           "genre": {
             "type": [

@@ -38,6 +38,8 @@ pub fn router() -> OpenApiRouter<AppState> {
 pub const MAX_SELECTION: usize = 100_000;
 /// Files in one tag edit, at most.
 pub const MAX_TAG_EDIT: usize = 10_000;
+/// Characters in the comment of a flagged track, at most.
+const MAX_FLAG_COMMENT: usize = 500;
 /// IDs per statement.
 const CHUNK: usize = 1_000;
 
@@ -581,6 +583,11 @@ pub struct ProgrammingChange {
     pub bpm: Option<Option<f64>>,
     /// Marks them as new tracks, or not (docs/api.md#new-tracks).
     pub new: Option<bool>,
+    /// Flags them for a careful check by hand, with what to check (at most
+    /// 500 characters, may be empty); `null` removes the flag.
+    #[serde(default, deserialize_with = "some_or_null")]
+    #[schema(value_type = Option<String>)]
+    pub flag_comment: Option<Option<String>>,
     /// The play ratio, in tenths, 1 to 10; 0 disables the tracks, which keep
     /// their ratio.
     pub play_ratio: Option<u8>,
@@ -600,8 +607,19 @@ pub struct ProgrammingChange {
     pub daypart_days: Option<Option<u8>>,
 }
 
-/// Sets the mood, sound code, new flag, tempo, play ratio or own daypart
-/// separation of every selected track. Operators and admins.
+/// A flag's comment, trimmed; refused when it is too long.
+fn checked_comment(comment: Option<&str>) -> ApiResult<Option<String>> {
+    let comment = comment.map(str::trim);
+    if comment.is_some_and(|comment| comment.chars().count() > MAX_FLAG_COMMENT) {
+        return Err(ApiError::Invalid(format!(
+            "flag_comment is at most {MAX_FLAG_COMMENT} characters"
+        )));
+    }
+    Ok(comment.map(str::to_owned))
+}
+
+/// Sets the mood, sound code, new flag, flag and its comment, tempo, play
+/// ratio or own daypart separation of every selected track. Operators and admins.
 #[utoipa::path(post, path = "/tracks/programming", tag = "library",
     request_body = ProgrammingChange,
     responses((status = 200, body = SelectionResult), (status = "4XX", body = ErrorBody)))]
@@ -614,6 +632,7 @@ async fn apply_programming(
         || change.sound_code.is_some()
         || change.bpm.is_some()
         || change.new.is_some()
+        || change.flag_comment.is_some()
         || change.dayparts.is_some()
         || change.daypart_days.is_some();
     if shared || change.station_id.is_none() {
@@ -645,6 +664,9 @@ async fn apply_programming(
     }
     if let Some(bpm) = bpm {
         columns.push(("bpm", None, bpm));
+    }
+    if let Some(comment) = &change.flag_comment {
+        columns.push(("flag_comment", checked_comment(comment.as_deref())?, None));
     }
     let mut dayparts: Vec<(&str, Option<u8>)> = Vec::new();
     if let Some(value) = change.dayparts {

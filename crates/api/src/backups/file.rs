@@ -612,6 +612,7 @@ const TABLES: &[Table] = &[
             Plain("mood"),
             Plain("sound_code"),
             Plain("is_new"),
+            Plain("flag_comment"),
             Plain("play_ratio"),
             Plain("dayparts"),
             Plain("daypart_days"),

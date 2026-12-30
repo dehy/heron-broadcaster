@@ -26,6 +26,7 @@ import {
   CategoryDialog,
   LabelChip,
   LabelsDialog,
+  FlagDialog,
   ProgrammingDialog,
   type Selection,
   TagsDialog,
@@ -59,6 +60,7 @@ const FILTERS: { value: TrackFilter | ""; label: PlainKey }[] = [
   { value: "missing", label: "library.filter.missing" },
   { value: "disabled", label: "library.filter.disabled" },
   { value: "needs_review", label: "library.filter.needsReview" },
+  { value: "flagged", label: "library.filter.flagged" },
   { value: "no_cover", label: "library.filter.noCover" },
 ];
 
@@ -241,6 +243,7 @@ type Dialog =
   | "labels"
   | "category"
   | "programming"
+  | "flag"
   | "ratio"
   | "dayparts"
   | "tags"
@@ -633,6 +636,7 @@ export function Library() {
                     ...(labelsOn ? [{ label: t("library.labelsAction"), onSelect: () => setDialog("labels") }] : []),
                     { label: t("library.categoryAction"), onSelect: () => setDialog("category") },
                     { label: t("library.programmingAction"), onSelect: () => setDialog("programming") },
+                    { label: t("flag.action"), onSelect: () => setDialog("flag") },
                     { label: t("ratio.action"), onSelect: () => setDialog("ratio") },
                     { label: t("trackDayparts.action"), onSelect: () => setDialog("dayparts") },
                     { label: t("library.enable"), onSelect: () => setDialog("enable"), disabled: setEnabled.isPending },
@@ -769,6 +773,12 @@ export function Library() {
       />
       <ProgrammingDialog
         open={dialog === "programming"}
+        onClose={() => setDialog(null)}
+        selection={selection}
+        tracks={selectedCount}
+      />
+      <FlagDialog
+        open={dialog === "flag"}
         onClose={() => setDialog(null)}
         selection={selection}
         tracks={selectedCount}
@@ -1142,6 +1152,11 @@ function Row({
           </Link>
           <TrackState track={track} />
           {track.new && <span className="badge accent">{t("track.new")}</span>}
+          {track.flag_comment != null && (
+            <span className="badge warn" title={track.flag_comment || undefined}>
+              {t("flag.badge")}
+            </span>
+          )}
         </div>
         {previewing && (
           <span className="preview-progress" aria-hidden="true" style={{ width: `${preview.progress * 100}%` }} />

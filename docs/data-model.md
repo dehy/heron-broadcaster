@@ -26,7 +26,7 @@ See [M5b](roadmap/m5b-track-details-tags.md). The date a track was added is `tra
 | `track_analysis` (added) | bpm (measured) |
 | `track_musicbrainz` | track_id, release_id and recording_id (looked up for), album, record_label, catalog_number, isrc, first_release_year, genres (JSON), fetched_at |
 | `musicbrainz_artists` | mbid, wikidata_id (NULL: no Wikidata link on MusicBrainz), fetched_at — each MusicBrainz artist the tracks carry, looked up with the [MusicBrainz details](library.md#musicbrainz-details) |
-| `track_programming` | track_id, bpm (set by hand, replaces the measured one), mood, sound_code (values of the scales in the `programming` settings), is_new (a [new track](roadmap/m23-new-tracks.md), set by hand), play_ratio (tenths, 1 to 10; NULL is 10: see [Rotation – Play ratio](rotation.md#play-ratio)), dayparts (0 to 10) and daypart_days (0 to 7): the track's own [daypart separation](rotation.md#daypart-separation), replacing its categories' (NULL: theirs), updated_at |
+| `track_programming` | track_id, bpm (set by hand, replaces the measured one), mood, sound_code (values of the scales in the `programming` settings), is_new (a [new track](roadmap/m23-new-tracks.md), set by hand), flag_comment (a [flagged track](api.md#flagged-tracks) and what to check, up to 500 characters; NULL: not flagged), play_ratio (tenths, 1 to 10; NULL is 10: see [Rotation – Play ratio](rotation.md#play-ratio)), dayparts (0 to 10) and daypart_days (0 to 7): the track's own [daypart separation](rotation.md#daypart-separation), replacing its categories' (NULL: theirs), updated_at |
 | `labels` | id, name (unique ignoring case), color |
 | `track_labels` | track_id, label_id, created_at |
 

@@ -490,6 +490,73 @@ export function ProgrammingDialog({ open, onClose, selection, files, tracks }: T
   );
 }
 
+/** The API's limit. */
+const MAX_FLAG_COMMENT = 500;
+
+/** Flags tracks for a careful check by hand, with what to check, or removes the flag (docs/api.md#flagged-tracks). */
+export function FlagDialog({
+  open,
+  onClose,
+  selection,
+  tracks,
+  current,
+}: DialogProps & Readonly<{ /** One track's comment; `null`: not flagged. Left out for a selection. */ current?: string | null }>) {
+  const [comment, setComment] = useState("");
+  useEffect(() => {
+    if (open) {
+      setComment(current ?? "");
+    }
+  }, [open, current]);
+  const apply = useAction(
+    async (flag_comment: string | null) => {
+      const result = await unwrap(api.POST("/api/v1/tracks/programming", { body: { selection, flag_comment } }));
+      return { tracks: result.tracks, removed: flag_comment === null };
+    },
+    {
+      success: ({ tracks, removed }) => t(removed ? "flag.removed" : "flag.done", { count: tracks }),
+      invalidate: TRACKS,
+      onSuccess: onClose,
+    },
+  );
+  return (
+    <Modal
+      title={t("flag.title", { count: tracks })}
+      open={open}
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" className="btn" onClick={onClose}>
+            {t("common.cancel")}
+          </button>
+          {current !== null && (
+            <button type="button" className="btn" disabled={apply.isPending} onClick={() => apply.mutate(null)}>
+              {t("flag.remove")}
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn primary"
+            disabled={apply.isPending}
+            onClick={() => apply.mutate(comment.trim())}
+          >
+            {t("flag.set")}
+          </button>
+        </>
+      }
+    >
+      <Field label={t("flag.comment")} hint={t("flag.help")}>
+        <textarea
+          className="input"
+          rows={4}
+          maxLength={MAX_FLAG_COMMENT}
+          value={comment}
+          onChange={(event) => setComment(event.target.value)}
+        />
+      </Field>
+    </Modal>
+  );
+}
+
 export const TAG_FIELDS: { field: TagField; label: PlainKey; number?: boolean }[] = [
   { field: "title", label: "library.sort.title" },
   { field: "artist", label: "library.sort.artist" },

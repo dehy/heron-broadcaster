@@ -6187,8 +6187,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Sets the mood, sound code, new flag, tempo, play ratio or own daypart
-         *     separation of every selected track. Operators and admins.
+         * Sets the mood, sound code, new flag, flag and its comment, tempo, play
+         *     ratio or own daypart separation of every selected track. Operators and admins.
          */
         post: operations["apply_programming"];
         delete?: never;
@@ -11754,6 +11754,11 @@ export interface components {
              *     categories'. Missing: kept.
              */
             dayparts?: number | null;
+            /**
+             * @description Flags them for a careful check by hand, with what to check (at most
+             *     500 characters, may be empty); `null` removes the flag.
+             */
+            flag_comment?: string | null;
             /** @description A value of the mood scale, or `null` to clear it. Missing: kept. */
             mood?: string | null;
             /** @description Marks them as new tracks, or not (docs/api.md#new-tracks). */
@@ -14317,7 +14322,7 @@ export interface components {
             year_tag?: number | null;
         };
         /** @enum {string} */
-        TrackFilter: "playable" | "missing" | "unanalyzed" | "silent" | "disabled" | "needs_review" | "no_cover" | "no_intro" | "no_hook" | "damaged";
+        TrackFilter: "playable" | "missing" | "unanalyzed" | "silent" | "disabled" | "needs_review" | "flagged" | "no_cover" | "no_intro" | "no_hook" | "damaged";
         TrackIdentification: {
             /** @description Why the track needs review. */
             reason?: string | null;
@@ -14683,6 +14688,11 @@ export interface components {
             enabled: boolean;
             /** @description From the year, on the station's eras (decades by default). */
             era?: string | null;
+            /**
+             * @description Flagged by hand for a careful check: what to check, maybe empty;
+             *     none: not flagged (docs/api.md#flagged-tracks).
+             */
+            flag_comment?: string | null;
             genre?: string | null;
             /** Format: int64 */
             id: number;
@@ -28894,7 +28904,7 @@ export interface operations {
                  *     whatever its name), not disabled, not missing. What *To do* lists.
                  */
                 active_songs?: boolean;
-                filter?: "playable" | "missing" | "unanalyzed" | "silent" | "disabled" | "needs_review" | "no_cover" | "no_intro" | "no_hook" | "damaged";
+                filter?: "playable" | "missing" | "unanalyzed" | "silent" | "disabled" | "needs_review" | "flagged" | "no_cover" | "no_intro" | "no_hook" | "damaged";
                 /** @description Tracks with every one of these labels (IDs, comma-separated). */
                 labels_all?: string;
                 /** @description Tracks with at least one of these labels. */
