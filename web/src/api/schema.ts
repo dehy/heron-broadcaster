@@ -2917,7 +2917,8 @@ export interface paths {
         };
         /**
          * What was played, most recent first, the FX player and tracks that send no
-         *     metadata (jingles) left out. No sign-in needed; any website may read it.
+         *     metadata (jingles) left out: the station's `public_previous` latest plays,
+         *     which `before` does not go past. No sign-in needed; any website may read it.
          */
         get: operations["public_history"];
         put?: never;
@@ -2957,8 +2958,8 @@ export interface paths {
         };
         /**
          * What comes next, in airing order: the music only (no FX player, no
-         *     tracks that send no metadata), at most 10. No sign-in needed; any
-         *     website may read it.
+         *     tracks that send no metadata), at most the station's `public_next`. No
+         *     sign-in needed; any website may read it.
          */
         get: operations["public_queue"];
         put?: never;
@@ -2978,7 +2979,8 @@ export interface paths {
         };
         /**
          * What was played, most recent first, the FX player and tracks that send no
-         *     metadata (jingles) left out. No sign-in needed; any website may read it.
+         *     metadata (jingles) left out: the station's `public_previous` latest plays,
+         *     which `before` does not go past. No sign-in needed; any website may read it.
          */
         get: operations["public_history_on_station"];
         put?: never;
@@ -3018,8 +3020,8 @@ export interface paths {
         };
         /**
          * What comes next, in airing order: the music only (no FX player, no
-         *     tracks that send no metadata), at most 10. No sign-in needed; any
-         *     website may read it.
+         *     tracks that send no metadata), at most the station's `public_next`. No
+         *     sign-in needed; any website may read it.
          */
         get: operations["public_queue_on_station"];
         put?: never;
@@ -13363,6 +13365,17 @@ export interface components {
              */
             gateway_url?: string | null;
             /**
+             * Format: int32
+             * @description Upcoming songs `GET /public/queue` gives, 0 (none) to 10.
+             */
+            public_next?: number;
+            /**
+             * Format: int32
+             * @description Latest songs `GET /public/history` gives, the one on air included,
+             *     0 (none) to 50.
+             */
+            public_previous?: number;
+            /**
              * @description The address `heron-web` is reached at from outside
              *     (`https://radio.example.org`): cover addresses of the public
              *     endpoints and webhooks start with it. Paths only when missing.
@@ -21172,6 +21185,14 @@ export interface operations {
                     "application/json": components["schemas"]["PublicQueue"];
                 };
             };
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     public_history_on_station: {
@@ -21249,6 +21270,14 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PublicQueue"];
+                };
+            };
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };

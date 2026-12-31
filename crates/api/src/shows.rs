@@ -606,8 +606,8 @@ mod tests {
         settings.notifications.language = "fr".to_owned();
         let station = StationSettings {
             timezone: "Europe/Paris".to_owned(),
-            public_url: None,
             gateway_url: Some("https://public.radio.example.org".to_owned()),
+            ..StationSettings::default()
         };
         let tz = station.time_zone();
         let at = |text: &str| {

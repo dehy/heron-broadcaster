@@ -7971,7 +7971,7 @@
         "tags": [
           "public"
         ],
-        "summary": "What was played, most recent first, the FX player and tracks that send no\nmetadata (jingles) left out. No sign-in needed; any website may read it.",
+        "summary": "What was played, most recent first, the FX player and tracks that send no\nmetadata (jingles) left out: the station's `public_previous` latest plays,\nwhich `before` does not go past. No sign-in needed; any website may read it.",
         "operationId": "public_history",
         "parameters": [
           {
@@ -8052,7 +8052,7 @@
         "tags": [
           "public"
         ],
-        "summary": "What comes next, in airing order: the music only (no FX player, no\ntracks that send no metadata), at most 10. No sign-in needed; any\nwebsite may read it.",
+        "summary": "What comes next, in airing order: the music only (no FX player, no\ntracks that send no metadata), at most the station's `public_next`. No\nsign-in needed; any website may read it.",
         "operationId": "public_queue",
         "responses": {
           "200": {
@@ -8060,6 +8060,15 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PublicQueue"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -8075,7 +8084,7 @@
         "tags": [
           "public"
         ],
-        "summary": "What was played, most recent first, the FX player and tracks that send no\nmetadata (jingles) left out. No sign-in needed; any website may read it.",
+        "summary": "What was played, most recent first, the FX player and tracks that send no\nmetadata (jingles) left out: the station's `public_previous` latest plays,\nwhich `before` does not go past. No sign-in needed; any website may read it.",
         "operationId": "public_history_on_station",
         "parameters": [
           {
@@ -8176,7 +8185,7 @@
         "tags": [
           "public"
         ],
-        "summary": "What comes next, in airing order: the music only (no FX player, no\ntracks that send no metadata), at most 10. No sign-in needed; any\nwebsite may read it.",
+        "summary": "What comes next, in airing order: the music only (no FX player, no\ntracks that send no metadata), at most the station's `public_next`. No\nsign-in needed; any website may read it.",
         "operationId": "public_queue_on_station",
         "parameters": [
           {
@@ -8195,6 +8204,15 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PublicQueue"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -37035,6 +37053,18 @@
               "null"
             ],
             "description": "The address `heron-public`, the shows' gateway, is reached at from\nthe station's website (`https://public.radio.example.org`): the\nlines of the shows' widgets start with it."
+          },
+          "public_next": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Upcoming songs `GET /public/queue` gives, 0 (none) to 10.",
+            "minimum": 0
+          },
+          "public_previous": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Latest songs `GET /public/history` gives, the one on air included,\n0 (none) to 50.",
+            "minimum": 0
           },
           "public_url": {
             "type": [

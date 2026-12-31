@@ -835,6 +835,26 @@ function StationCard() {
               onChange={(e) => set({ gateway_url: e.target.value.trim() === "" ? null : e.target.value })}
             />
           </Field>
+          <Field label={t("settings.publicPrevious")} hint={t("settings.publicPreviousHint")}>
+            <NumberInput
+              value={draft.public_previous ?? 10}
+              min={0}
+              max={50}
+              step={1}
+              disabled={!isAdmin}
+              onChange={(value) => set({ public_previous: value })}
+            />
+          </Field>
+          <Field label={t("settings.publicNext")} hint={t("settings.publicNextHint")}>
+            <NumberInput
+              value={draft.public_next ?? 1}
+              min={0}
+              max={10}
+              step={1}
+              disabled={!isAdmin}
+              onChange={(value) => set({ public_next: value })}
+            />
+          </Field>
           {coverArt && <StationLogo canEdit={isAdmin} />}
         </>
       )}
