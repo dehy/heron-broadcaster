@@ -366,7 +366,7 @@ export function LibraryReviewDialog({
   });
 
   const refresh = () => {
-    for (const key of [["track", id], ["review"], ["todo-counts"], ["tracks"], ["library-batches"]]) {
+    for (const key of [["track", id], ["review"], ["todo-counts"], ["tracks"], ["categories"], ["library-batches"]]) {
       void client.invalidateQueries({ queryKey: key });
     }
   };

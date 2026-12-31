@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { describe, expect, it } from "vitest";
-import { filtersOf } from "./Library";
+import { afterEach, describe, expect, it } from "vitest";
+import { filtersOf, storedColumns } from "./Library";
 
 describe("filtersOf", () => {
   it("lists the tracks on the filter's station", () => {
@@ -21,5 +21,21 @@ describe("filtersOf", () => {
   it("filters on the tracks' own daypart separation", () => {
     expect(filtersOf(new URLSearchParams("dayparts=own"), "", undefined)).toEqual({ own_dayparts: true });
     expect(filtersOf(new URLSearchParams("dayparts=category"), "", undefined)).toEqual({ own_dayparts: false });
+  });
+});
+
+describe("storedColumns", () => {
+  afterEach(() => localStorage.clear());
+
+  it("shows the categories by default, and to who chose columns before they were one", () => {
+    expect(storedColumns()).toContain("categories");
+    localStorage.setItem("heron.library.columns", JSON.stringify(["year", "album"]));
+    expect(storedColumns()).toEqual(["album", "categories", "year"]);
+  });
+
+  it("keeps them hidden once turned off", () => {
+    localStorage.setItem("heron.library.columns", JSON.stringify(["album"]));
+    localStorage.setItem("heron.library.columns.2", JSON.stringify(["album"]));
+    expect(storedColumns()).toEqual(["album"]);
   });
 });
