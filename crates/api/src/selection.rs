@@ -2,14 +2,12 @@
 
 //! Actions on a selection of tracks, given by IDs or by the filters of the
 //! track list (every matching track, on every page): labels, categories,
-//! mood, sound code, tempo and play ratio, enabled or not, and the files'
-//! tags: written by
-//! `heron-librarian`, as a library task, or kept in Heron's database when
-//! the library setting `write_tags` is off.
+//! mood, sound code, tempo and play ratio, enabled or not, and the tags,
+//! saved here and written to the files by `heron-librarian`, as a library
+//! task.
 
 use axum::Json;
 use axum::extract::{Query, State};
-use heron_core::LibrarySettings;
 use heron_core::library::{FieldValues, TagField, TaskRequest};
 use serde::{Deserialize, Serialize};
 use sqlx::{MySql, QueryBuilder, Transaction};
@@ -30,7 +28,6 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(apply_categories, track_categories))
         .routes(routes!(apply_programming))
         .routes(routes!(edit_tags))
-        .routes(routes!(override_tags))
         .routes(routes!(set_enabled))
 }
 
@@ -780,9 +777,11 @@ pub struct TagEdit {
     pub from_details: Vec<TagField>,
 }
 
-/// Writes tags into the files of the selected tracks (at most 10,000), as
-/// one batch that can be undone: queues a library task for
-/// heron-librarian. Files are not moved. Operators and admins.
+/// Sets tags of the selected tracks (at most 10,000): saved in Heron at
+/// once, then written into the files as one batch that can be undone (a
+/// library task for heron-librarian). A file that cannot be written is in
+/// the task's report; Heron keeps its values. Files are not moved.
+/// Operators and admins.
 #[utoipa::path(post, path = "/tracks/tags", tag = "library",
     request_body = TagEdit,
     responses((status = 202, body = LibraryTask), (status = "4XX", body = ErrorBody)))]
@@ -792,15 +791,6 @@ async fn edit_tags(
     Json(edit): Json<TagEdit>,
 ) -> ApiResult<(axum::http::StatusCode, Json<LibraryTask>)> {
     user.require(Role::Operator)?;
-    let library: LibrarySettings =
-        settings::load(&state.pool, LibrarySettings::SETTINGS_NAME).await?;
-    if !library.write_tags {
-        return Err(ApiError::Conflict(
-            "tags are kept in Heron's database (the library setting write_tags is off): \
-             POST /tracks/tag-overrides"
-                .to_owned(),
-        ));
-    }
     let set = normalize_set(&edit.set)?;
     if let Some(field) = edit.from_details.iter().find(|field| !field.is_detail()) {
         return Err(ApiError::Invalid(format!(
@@ -810,6 +800,7 @@ async fn edit_tags(
     if set.is_empty() && edit.from_details.is_empty() {
         return Err(ApiError::Invalid("no field to write".to_owned()));
     }
+    check_scales(&state.pool, &set.get(&TagField::Mood).cloned(), &None).await?;
     if edit
         .from_details
         .iter()
@@ -823,6 +814,9 @@ async fn edit_tags(
     if track_ids.is_empty() {
         return Err(ApiError::Invalid("no track selected".to_owned()));
     }
+    let mut tx = state.pool.begin().await?;
+    heron_library::details::set_by_hand(&mut tx, &track_ids, &set, Some(user.id)).await?;
+    tx.commit().await?;
     let request = TaskRequest::EditTags {
         track_ids,
         set,
@@ -847,111 +841,4 @@ fn normalize_set(set: &FieldValues) -> ApiResult<FieldValues> {
         normalized.insert(*field, value);
     }
     Ok(normalized)
-}
-
-/// The `tracks` column of a tag field; `None` for programming details.
-fn column(field: TagField) -> Option<&'static str> {
-    Some(match field {
-        TagField::Title => "title",
-        TagField::Artist => "artist",
-        TagField::Album => "album",
-        TagField::AlbumArtist => "album_artist",
-        TagField::Genre => "genre",
-        TagField::Year => "year",
-        TagField::Track => "track_number",
-        TagField::Disc => "disc_number",
-        TagField::Isrc | TagField::RecordLabel | TagField::Bpm | TagField::Mood => return None,
-    })
-}
-
-#[derive(Debug, Deserialize, ToSchema)]
-#[serde(deny_unknown_fields)]
-pub struct TagOverrides {
-    pub selection: TrackSelection,
-    /// Fields set to the same value on every track; `null` removes the
-    /// field. Fields left out keep each track's value. Title, artist,
-    /// album, album artist, year, genre, track and disc only.
-    #[schema(value_type = std::collections::HashMap<String, Option<String>>)]
-    pub set: FieldValues,
-}
-
-/// Edits the tags of the selected tracks in Heron's database only, when
-/// the library setting `write_tags` is off: the files are not changed.
-/// The values are shown instead of the files' tags, and survive a rescan;
-/// `POST /library/tag-overrides/write` writes them into the files.
-/// Operators and admins.
-#[utoipa::path(post, path = "/tracks/tag-overrides", tag = "library",
-    request_body = TagOverrides,
-    responses((status = 200, body = SelectionResult), (status = "4XX", body = ErrorBody)))]
-async fn override_tags(
-    user: CurrentUser,
-    State(state): State<AppState>,
-    Json(edit): Json<TagOverrides>,
-) -> ApiResult<Json<SelectionResult>> {
-    user.require(Role::Operator)?;
-    let library: LibrarySettings =
-        settings::load(&state.pool, LibrarySettings::SETTINGS_NAME).await?;
-    if library.write_tags {
-        return Err(ApiError::Conflict(
-            "tags are written into the files (the library setting write_tags is on): \
-             POST /tracks/tags"
-                .to_owned(),
-        ));
-    }
-    let set = normalize_set(&edit.set)?;
-    if let Some(field) = set.keys().find(|field| column(**field).is_none()) {
-        return Err(ApiError::Invalid(format!(
-            "{field:?} is a programming detail, kept in Heron already"
-        )));
-    }
-    if set.is_empty() {
-        return Err(ApiError::Invalid("no field to set".to_owned()));
-    }
-    let ids = edit.selection.resolve(&state, &user, MAX_SELECTION).await?;
-    let mut tx = state.pool.begin().await?;
-    let mut changed = 0;
-    for chunk in ids.chunks(CHUNK) {
-        for (field, value) in &set {
-            let mut query = QueryBuilder::new(
-                "INSERT INTO track_tag_overrides (track_id, field, value, updated_by) ",
-            );
-            query.push_values(chunk, |mut row, id| {
-                row.push_bind(*id)
-                    .push_bind(field.as_str())
-                    .push_bind(value.as_deref())
-                    .push_bind(user.id);
-            });
-            query.push(
-                " ON DUPLICATE KEY UPDATE updated_by = IF(value <=> VALUES(value), updated_by, \
-                 VALUES(updated_by)), value = VALUES(value)",
-            );
-            // 1 a row added, 2 a row changed, 0 unchanged.
-            let result = query.build().execute(&mut *tx).await?;
-            changed += result.rows_affected().min(chunk.len() as u64);
-
-            // What the library shows, until the scanner reads the file again
-            // (and applies the overrides on top).
-            let column = column(*field).unwrap_or_default();
-            let mut query = QueryBuilder::new(format!("UPDATE tracks SET {column} = "));
-            match field {
-                TagField::Year | TagField::Track | TagField::Disc => {
-                    query.push_bind(value.as_deref().and_then(|value| value.parse::<u16>().ok()))
-                }
-                _ => query.push_bind(value.as_deref()),
-            };
-            query.push(" WHERE id IN (");
-            let mut separated = query.separated(", ");
-            for id in chunk {
-                separated.push_bind(*id);
-            }
-            query.push(")");
-            query.build().execute(&mut *tx).await?;
-        }
-    }
-    tx.commit().await?;
-    tracing::info!(user = %user.username, tracks = ids.len(), changed, "tags kept in the database");
-    Ok(Json(SelectionResult {
-        tracks: ids.len() as u64,
-        changed,
-    }))
 }

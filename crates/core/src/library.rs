@@ -67,8 +67,7 @@ pub enum TaskRequest {
         from_details: Vec<TagField>,
     },
     /// Writes every track's tags kept in Heron's database
-    /// (`track_tag_overrides`) into its file, as one `edit` batch, whatever
-    /// `write_tags` says. The tags stay kept in Heron.
+    /// (`track_tag_overrides`) into its file, as one `edit` batch.
     WriteTagOverrides,
     /// Fetches the programming details of identified tracks from
     /// MusicBrainz (album, record label, ISRC, first release year, genres):

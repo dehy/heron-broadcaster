@@ -9,8 +9,7 @@ use std::collections::HashSet;
 
 use heron_core::library::{BatchReport, SkippedFile};
 use heron_core::{LibraryPath, LibrarySettings};
-use heron_library::tags;
-use heron_library::{LibraryLock, Tags};
+use heron_library::{LibraryLock, Tags, details, tags};
 
 use crate::identify::{Identifier, IdentifyError};
 use crate::import;
@@ -81,10 +80,11 @@ pub async fn preview(
         ));
     };
     let absolute = LibraryPath::from_stored(path).resolve(&roots.library);
-    let own = tokio::task::spawn_blocking(move || tags::read(&absolute))
+    let mut read = tokio::task::spawn_blocking(move || tags::read(&absolute))
         .await?
-        .map_err(OpError::from)?
-        .tags;
+        .map_err(OpError::from)?;
+    details::apply_overrides(&mut read, &details::overrides(pool, choice.track_id).await?);
+    let own = read.tags;
     let applied = import::merge(identified, &own);
     Ok(Preview { own, applied })
 }
@@ -137,8 +137,15 @@ pub async fn apply(
             .await?
             .map_err(OpError::from)?
     };
-    let own: Tags = read.tags;
-    let applied = crate::staging::apply_edits(&import::merge(identified, &own), &choice.fixes);
+    let own: Tags = read.tags.clone();
+    // The release's tags go over those set by hand, which fill its gaps.
+    let mut by_hand = read.clone();
+    details::apply_overrides(
+        &mut by_hand,
+        &details::overrides(pool, choice.track_id).await?,
+    );
+    let applied =
+        crate::staging::apply_edits(&import::merge(identified, &by_hand.tags), &choice.fixes);
     // Embedding writes the cover into the file in this batch, so it waits
     // for it; `cover.jpg` alone follows in the background.
     let cover = if settings.embed_cover && !read.has_cover {
@@ -175,22 +182,41 @@ pub async fn apply(
         batch_id,
         ..BatchReport::default()
     };
+    // What was set by hand does not hide the release's tags.
+    details::forget_release_tags(&mut *pool.acquire().await?, choice.track_id).await?;
     let lock = LibraryLock::acquire(pool, "librarian").await?;
     let outcome = file(pool, roots, choice, &current, &desired, retag, batch_id).await;
     lock.release().await?;
     let to = match outcome {
-        Ok(to) => to,
+        Ok(to) => {
+            report.done = 1;
+            let mut tx = pool.begin().await?;
+            details::set_by_hand(&mut tx, &[choice.track_id], &choice.fixes, None).await?;
+            details::in_file(&mut tx, choice.track_id, &choice.fixes).await?;
+            tx.commit().await?;
+            to
+        }
         Err(OpError::Database(error)) => return Err(error.into()),
+        // The file stays as it is: Heron keeps the release's tags.
         Err(error) => {
             report.skipped.push(SkippedFile {
                 path: current.to_string(),
                 reason: error.to_string(),
             });
-            journal::finish_batch(pool, batch_id).await?;
-            return Ok(report);
+            let mut tx = pool.begin().await?;
+            details::keep_release_tags(&mut tx, choice.track_id, &own, &applied).await?;
+            details::save(
+                &mut tx,
+                &roots.covers,
+                choice.track_id,
+                &read,
+                Some(&absolute),
+            )
+            .await?;
+            tx.commit().await?;
+            current.clone()
         }
     };
-    report.done = 1;
 
     sqlx::query(
         "UPDATE track_identifications SET status = 'identified', score = COALESCE(?, score),

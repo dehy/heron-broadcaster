@@ -30,7 +30,7 @@ For the station this was written for, the export comes from its MariaDB database
 
 | In the export | In Heron |
 |---|---|
-| title, artist, year | Tags kept in Heron's database (`track_tag_overrides`, see [Library management](library.md#keeping-tags-in-heron-instead-of-the-files)): the files are left alone, whatever `write_tags` says |
+| title, artist, year | Tags set by hand (`track_tag_overrides`, see [Library management](library.md#tags-set-by-hand)). The import does not write the files: *Settings › Library* does, on request |
 | category | The Heron category named in the dry run, created if missing with the type chosen there (Jingle for the export's jingle categories, Song otherwise); its tracks can be disabled, and a created category can be offered by the FX player |
 | problem | Nothing, a label, or a label and the track disabled, as chosen in the dry run |
 | fade-in, fade-out | The track's crossfade overrides: the station's fade, with the export's length |

@@ -3742,73 +3742,56 @@ async fn track_details_labels_programming_and_tags() {
         Value::Null
     );
 
-    // With write_tags off, edits are kept in Heron's database: the file is
-    // left alone, and a task asked before the switch writes nothing.
-    let (status, queued) = admin
-        .send(
-            Method::POST,
-            "/tracks/tags",
-            json!({"selection": {"track_ids": [track]}, "set": {"genre": "Soul"}}),
-        )
-        .await;
-    assert_eq!(status, StatusCode::ACCEPTED, "{queued}");
-    let (status, settings) = admin
-        .send(
-            Method::PATCH,
-            "/settings/library",
-            json!({"write_tags": false}),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{settings}");
-    assert_eq!(settings["write_tags"], false);
-    assert!(librarian.run_next().await.unwrap());
-    let queued = admin.get(&format!("/library/tasks/{}", queued["id"])).await;
-    assert_eq!(queued["status"], "failed", "{queued}");
-    assert_eq!(std::fs::read(&file).unwrap(), original);
-
-    let (status, refused) = admin
-        .send(
-            Method::POST,
-            "/tracks/tags",
-            json!({"selection": {"track_ids": [track]}, "set": {"genre": "Soul"}}),
-        )
-        .await;
-    assert_eq!(status, StatusCode::CONFLICT, "{refused}");
+    // Saved in Heron at once, whatever becomes of the file: here it changed
+    // since the last scan, so the librarian leaves it alone and says so.
+    let touch = |time: std::time::SystemTime| {
+        std::fs::File::options()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_modified(time)
+            .unwrap();
+    };
+    let scanned = std::fs::metadata(&file).unwrap().modified().unwrap();
+    touch(scanned + Duration::from_secs(60));
+    let by_hand = json!({"selection": {"track_ids": [track]},
+        "set": {"title": " Corrected ", "year": "1977", "album": "Live", "disc": null,
+                "isrc": "us-rc1-76-07839", "bpm": "98.4"}});
     let (status, refused) = viewer
-        .send(
-            Method::POST,
-            "/tracks/tag-overrides",
-            json!({"selection": {"track_ids": [track]}, "set": {"title": "x"}}),
-        )
+        .send(Method::POST, "/tracks/tags", by_hand.clone())
         .await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
     let (status, refused) = admin
         .send(
             Method::POST,
-            "/tracks/tag-overrides",
-            json!({"selection": {"track_ids": [track]}, "set": {"isrc": "USRC17607839"}}),
+            "/tracks/tags",
+            json!({"selection": {"track_ids": [track]}, "set": {"mood": "off the scale"}}),
         )
         .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
-    let (status, result) = admin
-        .send(
-            Method::POST,
-            "/tracks/tag-overrides",
-            json!({"selection": {"track_ids": [track]},
-                   "set": {"title": " Corrected ", "year": "1977", "album": "Live", "disc": null}}),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{result}");
-    assert_eq!(result["changed"], 4);
-    assert_eq!(std::fs::read(&file).unwrap(), original, "file untouched");
-    let detail = admin.get(&format!("/tracks/{track}")).await;
-    assert_eq!(detail["title"], "Corrected");
-    assert_eq!(detail["year"], 1977);
-    assert_eq!(detail["album"], "Live");
+    let (status, task) = admin.send(Method::POST, "/tracks/tags", by_hand).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{task}");
+    let pending = json!(["title", "album", "year", "disc", "isrc"]);
+    for written in [false, true] {
+        if written {
+            assert!(librarian.run_next().await.unwrap());
+        }
+        let detail = admin.get(&format!("/tracks/{track}")).await;
+        assert_eq!(detail["title"], "Corrected");
+        assert_eq!(detail["year"], 1977);
+        assert_eq!(detail["album"], "Live");
+        assert_eq!(detail["isrc"], "USRC17607839");
+        assert_eq!(detail["bpm_by_hand"], 98.4);
+        assert_eq!(detail["tag_overrides"], pending);
+    }
+    let task = admin.get(&format!("/library/tasks/{}", task["id"])).await;
+    assert_eq!(task["status"], "done", "{task}");
     assert_eq!(
-        detail["tag_overrides"],
-        json!(["title", "album", "year", "disc"])
+        task["report"]["skipped"].as_array().unwrap().len(),
+        1,
+        "{task}"
     );
+    assert_eq!(std::fs::read(&file).unwrap(), original, "file untouched");
 
     // The scanner reading the file again keeps them.
     let read = heron_library::tags::read(&file).unwrap();
@@ -3828,24 +3811,7 @@ async fn track_details_labels_programming_and_tags() {
         "Corrected"
     );
 
-    // Going back to the file's tags is no more.
-    let (status, _) = admin
-        .send(
-            Method::POST,
-            "/tracks/tag-overrides/clear",
-            json!({"selection": {"track_ids": [track]}}),
-        )
-        .await;
-    assert!(
-        matches!(
-            status,
-            StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED
-        ),
-        "{status}"
-    );
-
-    // The tags kept in Heron written into the file on request, whatever
-    // write_tags says (off here); they stay kept in Heron. Admins only.
+    // Tried again on request. Admins only.
     let (status, _) = viewer
         .request(Method::GET, "/library/tag-overrides", None)
         .await;
@@ -3858,6 +3824,7 @@ async fn track_details_labels_programming_and_tags() {
         .request(Method::POST, "/library/tag-overrides/write", None)
         .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
+    touch(scanned);
     let (status, task) = admin
         .request(Method::POST, "/library/tag-overrides/write", None)
         .await;
@@ -3865,57 +3832,53 @@ async fn track_details_labels_programming_and_tags() {
     assert_eq!(task["request"]["kind"], "write_tag_overrides");
     assert!(librarian.run_next().await.unwrap());
     let task = admin.get(&format!("/library/tasks/{}", task["id"])).await;
-    assert_eq!(task["status"], "done", "{task}");
     assert_eq!(task["report"]["done"], 1, "{task}");
     let written = heron_library::tags::read(&file).unwrap();
     assert_eq!(written.tags.title.as_deref(), Some("Corrected"));
     assert_eq!(written.tags.album.as_deref(), Some("Live"));
     assert_eq!(written.tags.date.as_deref(), Some("1977"));
     assert_eq!(written.tags.disc, None);
-    let batches = admin.get("/library/batches").await;
-    assert_eq!(batches[0]["kind"], "edit");
-    assert_eq!(batches[0]["files"], 1);
-    let detail = admin.get(&format!("/tracks/{track}")).await;
-    assert_eq!(detail["title"], "Corrected");
-    assert_eq!(
-        detail["tag_overrides"],
-        json!(["title", "album", "year", "disc"])
-    );
     assert_eq!(
         admin.get("/library/tag-overrides").await,
-        json!({"tracks": 1})
+        json!({"tracks": 0})
     );
 
-    // Back to writing the files: a field written is dropped from the
-    // overrides, the others stay.
-    admin
-        .send(
-            Method::PATCH,
-            "/settings/library",
-            json!({"write_tags": true}),
-        )
-        .await;
-    let (status, refused) = admin
-        .send(
-            Method::POST,
-            "/tracks/tag-overrides",
-            json!({"selection": {"track_ids": [track]}, "set": {"title": "x"}}),
-        )
-        .await;
-    assert_eq!(status, StatusCode::CONFLICT, "{refused}");
-    let (status, task) = admin
-        .send(
-            Method::POST,
-            "/tracks/tags",
-            json!({"selection": {"track_ids": [track]}, "set": {"year": "2001"}}),
-        )
-        .await;
-    assert_eq!(status, StatusCode::ACCEPTED, "{task}");
-    assert!(librarian.run_next().await.unwrap());
+    // Set by hand, the year and the ISRC go before MusicBrainz's.
+    sqlx::query(
+        "INSERT INTO track_musicbrainz (track_id, release_id, recording_id, first_release_year, isrc)
+         VALUES (?, 'rel', 'rec', 1965, 'GBAAA6500001')",
+    )
+    .bind(track)
+    .execute(pool)
+    .await
+    .unwrap();
     let detail = admin.get(&format!("/tracks/{track}")).await;
-    assert_eq!(detail["year"], 2001);
-    assert_eq!(detail["album"], "Live");
-    assert_eq!(detail["tag_overrides"], json!(["title", "album", "disc"]));
+    assert_eq!(detail["tag_overrides"], json!([]));
+    assert_eq!(detail["year"], 1977);
+    assert_eq!(detail["era"], "classics");
+    assert_eq!(detail["isrc"], "USRC17607839");
+    assert_eq!(
+        admin.get("/tracks?year_min=1977&year_max=1977").await["total"],
+        1
+    );
+
+    // Undone, the edit is forgotten: MusicBrainz's values show.
+    let batches = admin.get("/library/batches").await;
+    assert_eq!(batches[0]["kind"], "edit");
+    let (status, _) = admin
+        .request(
+            Method::POST,
+            &format!("/library/batches/{}/undo", batches[0]["id"]),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    assert!(librarian.run_next().await.unwrap());
+    assert_eq!(std::fs::read(&file).unwrap(), original, "byte for byte");
+    let detail = admin.get(&format!("/tracks/{track}")).await;
+    assert_eq!(detail["year"], 1965);
+    assert_eq!(detail["isrc"], "GBAAA6500001");
+    assert_ne!(detail["title"], "Corrected");
     station.stop().await;
 }
 

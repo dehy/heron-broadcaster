@@ -533,12 +533,13 @@ async fn songs(pool: &MySqlPool, medley: &Medley) -> ApiResult<Vec<Candidate>> {
     let recipe = &medley.recipe;
     let mut query = QueryBuilder::new(
         "SELECT t.id, m.hook_in_ms, m.hook_out_ms,
-                CAST(COALESCE(mb.first_release_year, t.year) AS UNSIGNED),
+                CAST(COALESCE(hy.value, mb.first_release_year, t.year) AS UNSIGNED),
                 CAST(COALESCE(p.bpm, a.bpm) AS DOUBLE)
          FROM tracks t
          JOIN track_markers m ON m.track_id = t.id
          JOIN track_analysis a ON a.track_id = t.id
          LEFT JOIN track_musicbrainz mb ON mb.track_id = t.id
+         LEFT JOIN track_tag_overrides hy ON hy.track_id = t.id AND hy.field = 'year'
          LEFT JOIN track_programming p ON p.track_id = t.id
          WHERE t.deleted_at IS NULL AND t.enabled AND t.missing_since IS NULL
            AND a.cue_out_ms > a.cue_in_ms

@@ -1079,7 +1079,8 @@ async fn set_tag(
         .map_err(|error| ApiError::Invalid(format!("{field:?}: {error}")))?;
     sqlx::query(
         "INSERT INTO track_tag_overrides (track_id, field, value, updated_by) VALUES (?, ?, ?, ?)
-         ON DUPLICATE KEY UPDATE value = VALUES(value), updated_by = VALUES(updated_by)",
+         ON DUPLICATE KEY UPDATE value = VALUES(value), updated_by = VALUES(updated_by),
+             in_file = FALSE",
     )
     .bind(track_id)
     .bind(field.as_str())
@@ -1277,7 +1278,7 @@ async fn restore(
             Some(value) => {
                 sqlx::query(
                     "INSERT INTO track_tag_overrides (track_id, field, value) VALUES (?, ?, ?)
-                     ON DUPLICATE KEY UPDATE value = VALUES(value)",
+                     ON DUPLICATE KEY UPDATE value = VALUES(value), in_file = FALSE",
                 )
                 .bind(track_id)
                 .bind(field.as_str())

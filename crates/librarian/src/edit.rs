@@ -5,15 +5,13 @@
 //! moved (organizing the library files them by their new tags) and keep
 //! their track: ID, analysis, categories and history.
 //!
-//! Tags kept in Heron's database (`track_tag_overrides`, while the library
-//! setting `write_tags` was off) for the fields written are dropped: the
-//! file has the values now. Writing those tags themselves into the files
-//! ([`write_overrides`]) keeps them.
+//! The API saved the values in the database first (`track_tag_overrides`):
+//! those the file has now are marked ([`details::in_file`]), the others stay
+//! pending, and [`write_overrides`] tries them again.
 
 use heron_core::library::{BatchReport, FieldValues, SkippedFile, TagField};
 use heron_core::{FileStamp, LibraryPath};
-use heron_library::LibraryLock;
-use heron_library::tags;
+use heron_library::{LibraryLock, details, tags};
 use sqlx::{MySqlPool, Row};
 
 use crate::journal::{
@@ -31,12 +29,14 @@ pub async fn apply(
     from_details: &[TagField],
 ) -> Result<BatchReport, Error> {
     let edits: Vec<(u64, &FieldValues)> = track_ids.iter().map(|&id| (id, set)).collect();
-    run(pool, roots, &edits, from_details, Overrides::Drop).await
+    run(pool, roots, &edits, from_details).await
 }
 
-/// Writes every track's tags kept in Heron's database into its file, as
-/// one `edit` batch. The overrides are kept: Heron and the file agree.
-/// Tracks in the trash are left out.
+/// Writes the tags set by hand that the files do not have into them, as one
+/// `edit` batch. Tracks in the trash are left out.
+///
+/// shortcut: the MusicBrainz IDs of a match whose file could not be written
+/// stay in the database only; reviewing the track again writes them.
 pub async fn write_overrides(pool: &MySqlPool, roots: &Roots) -> Result<BatchReport, Error> {
     let in_library: std::collections::HashSet<u64> = sqlx::query_scalar(
         "SELECT DISTINCT o.track_id FROM track_tag_overrides o
@@ -46,23 +46,14 @@ pub async fn write_overrides(pool: &MySqlPool, roots: &Roots) -> Result<BatchRep
     .await?
     .into_iter()
     .collect();
-    let mut all: Vec<(u64, FieldValues)> = heron_library::details::all_overrides(pool)
+    let mut all: Vec<(u64, FieldValues)> = details::all_overrides(pool)
         .await?
         .into_iter()
         .filter(|(id, _)| in_library.contains(id))
         .collect();
     all.sort_unstable_by_key(|(id, _)| *id);
     let edits: Vec<(u64, &FieldValues)> = all.iter().map(|(id, set)| (*id, set)).collect();
-    run(pool, roots, &edits, &[], Overrides::Keep).await
-}
-
-/// What becomes of the overrides of the fields written.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Overrides {
-    /// Dropped: the file has the values now (an edit from the tag editor).
-    Drop,
-    /// Kept (the overrides themselves written into the files).
-    Keep,
+    run(pool, roots, &edits, &[]).await
 }
 
 async fn run(
@@ -70,7 +61,6 @@ async fn run(
     roots: &Roots,
     edits: &[(u64, &FieldValues)],
     from_details: &[TagField],
-    overrides: Overrides,
 ) -> Result<BatchReport, Error> {
     let batch_id = journal::create_batch(pool, BatchKind::Edit, None).await?;
     let mut report = BatchReport {
@@ -84,7 +74,6 @@ async fn run(
                 track_id,
                 set,
                 from_details,
-                overrides,
             };
             edit_one(pool, roots, batch_id, edit, &mut report).await?;
         }
@@ -106,7 +95,6 @@ struct Edit<'a> {
     track_id: u64,
     set: &'a FieldValues,
     from_details: &'a [TagField],
-    overrides: Overrides,
 }
 
 async fn edit_one(
@@ -120,13 +108,15 @@ async fn edit_one(
         track_id,
         set,
         from_details,
-        overrides,
     } = edit;
     let row = sqlx::query(
         "SELECT t.path, t.missing_since IS NOT NULL AS missing, t.file_size, t.file_mtime_us,
-                mb.isrc, mb.record_label, CAST(COALESCE(p.bpm, a.bpm) AS DOUBLE) AS bpm, p.mood
+                COALESCE(hi.value, mb.isrc) AS isrc,
+                COALESCE(hl.value, mb.record_label) AS record_label, CAST(COALESCE(p.bpm, a.bpm) AS DOUBLE) AS bpm, p.mood
          FROM tracks t
          LEFT JOIN track_musicbrainz mb ON mb.track_id = t.id
+         LEFT JOIN track_tag_overrides hi ON hi.track_id = t.id AND hi.field = 'isrc'
+         LEFT JOIN track_tag_overrides hl ON hl.track_id = t.id AND hl.field = 'record_label'
          LEFT JOIN track_programming p ON p.track_id = t.id
          LEFT JOIN track_analysis a ON a.track_id = t.id
          WHERE t.id = ?",
@@ -186,23 +176,23 @@ async fn edit_one(
         }
     };
     if previous == applied {
-        if overrides == Overrides::Drop {
-            drop_overrides(pool, roots, track_id, &path, &fields_written(&applied)).await?;
-        }
+        details::in_file(&mut *pool.acquire().await?, track_id, &applied).await?;
         report.unchanged += 1;
         return Ok(());
     }
     // A file changed since the last scan is left alone: the scanner reads it first.
     let size: Option<u64> = row.try_get("file_size")?;
     let mtime_us: Option<i64> = row.try_get("file_mtime_us")?;
-    let written = fields_written(&applied);
     let operation = Operation {
         batch_id,
         subject: Subject::Existing(track_id),
         from: Origin::Library(path.clone()),
         to: path.clone(),
         retag: Some(Retag {
-            change: TagChange::Fields { previous, applied },
+            change: TagChange::Fields {
+                previous,
+                applied: applied.clone(),
+            },
             cover: RetagCover::Keep,
             restore: None,
         }),
@@ -211,53 +201,8 @@ async fn edit_one(
             .map(|(size, mtime_us)| FileStamp { size, mtime_us }),
     };
     let outcome = journal::execute(pool, roots, operation).await;
-    if outcome.is_ok() && overrides == Overrides::Drop {
-        drop_overrides(pool, roots, track_id, &path, &written).await?;
+    if outcome.is_ok() {
+        details::in_file(&mut *pool.acquire().await?, track_id, &applied).await?;
     }
     organize::record_outcome(report, path.as_str(), outcome)
-}
-
-fn fields_written(applied: &FieldValues) -> Vec<TagField> {
-    applied.keys().copied().collect()
-}
-
-/// Drops the track's overrides of `fields`, which the file has now, and
-/// reads the file's tags back into the track if there were any.
-async fn drop_overrides(
-    pool: &MySqlPool,
-    roots: &Roots,
-    track_id: u64,
-    path: &LibraryPath,
-    fields: &[TagField],
-) -> Result<(), Error> {
-    let mut dropped = 0;
-    for field in fields {
-        dropped += sqlx::query("DELETE FROM track_tag_overrides WHERE track_id = ? AND field = ?")
-            .bind(track_id)
-            .bind(field.as_str())
-            .execute(pool)
-            .await?
-            .rows_affected();
-    }
-    if dropped == 0 {
-        return Ok(());
-    }
-    let absolute = path.resolve(&roots.library);
-    let file = absolute.clone();
-    match tokio::task::spawn_blocking(move || tags::read(&absolute)).await? {
-        Ok(read) => {
-            let mut connection = pool.acquire().await?;
-            heron_library::details::save(
-                &mut connection,
-                &roots.covers,
-                track_id,
-                &read,
-                Some(&file),
-            )
-            .await?;
-        }
-        // The scanner reads it again when the file changes.
-        Err(error) => tracing::warn!(%path, %error, "cannot read the tags back"),
-    }
-    Ok(())
 }

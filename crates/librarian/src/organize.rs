@@ -395,7 +395,30 @@ async fn undo_move(
                 .bind(change_id)
                 .execute(pool)
                 .await?;
+            forget_undone(pool, track_id, row).await?;
         }
+    }
+    Ok(())
+}
+
+/// The values of an undone edit are not set by hand any more: MusicBrainz's
+/// year, ISRC and label show again. A value the file never had stays.
+async fn forget_undone(
+    pool: &MySqlPool,
+    track_id: u64,
+    row: &sqlx::mysql::MySqlRow,
+) -> Result<(), Error> {
+    if row.try_get::<Option<String>, _>("kind")?.as_deref() != Some("fields") {
+        return Ok(());
+    }
+    let previous: FieldValues =
+        serde_json::from_str(&row.try_get::<String, _>("previous")?).unwrap_or_default();
+    for field in previous.keys() {
+        sqlx::query("DELETE FROM track_tag_overrides WHERE track_id = ? AND field = ? AND in_file")
+            .bind(track_id)
+            .bind(field.as_str())
+            .execute(pool)
+            .await?;
     }
     Ok(())
 }

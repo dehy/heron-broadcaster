@@ -253,18 +253,11 @@ impl TaskRunner {
                 self.module_on(Module::Artists).await?;
                 json(relations::look_up(&self.pool, &self.musicbrainz()?).await)
             }
-            // Asked before `write_tags` was turned off: the files are left alone.
-            TaskRequest::EditTags { .. } if !settings.write_tags => Err(
-                "tags are kept in Heron's database (the library setting write_tags is off): \
-                 the files were not changed"
-                    .to_owned(),
-            ),
             TaskRequest::EditTags {
                 track_ids,
                 set,
                 from_details,
             } => json(edit::apply(&self.pool, &self.roots, track_ids, set, from_details).await),
-            // Asked for on purpose: whatever `write_tags` says.
             TaskRequest::WriteTagOverrides => {
                 json(edit::write_overrides(&self.pool, &self.roots).await)
             }

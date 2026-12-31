@@ -26,6 +26,7 @@ import { TrackLikesCard } from "../components/Likes";
 import { PlayGrids } from "../components/PlayGrids";
 import { NewCategory } from "../components/NewCategory";
 import { ReplaceFileDialog } from "../components/ReplaceFile";
+import { TagsForm } from "../components/TagsForm";
 import { TaskState, useTask } from "../components/Task";
 import { TryTransition } from "../components/TryTransition";
 import {
@@ -33,8 +34,6 @@ import {
   LabelsDialog,
   FlagDialog,
   ProgrammingDialog,
-  TagsDialog,
-  type TagValues,
 } from "../components/SelectionActions";
 import { type Marker, type Region, WaveformView, useWaveform } from "../components/Waveform";
 import {
@@ -120,7 +119,8 @@ export function Track({ id }: Readonly<{ id: number }>) {
   if (track.isError) {
     return <ErrorView error={track.error} />;
   }
-  return <TrackView track={track.data} settings={playout.data} />;
+  // Keyed: what is typed for a track never stays for the next one.
+  return <TrackView key={id} track={track.data} settings={playout.data} />;
 }
 
 /** Where the track plays from and to, with `overrides` applied. */
@@ -159,7 +159,6 @@ function TrackView({ track, settings }: Readonly<{ track: TrackDetail; settings:
   const audio = useRef<HTMLAudioElement>(null);
   const [playing, setPlaying] = useState(false);
   const [playhead, setPlayhead] = useState<number | null>(null);
-  const [editingTags, setEditingTags] = useState(false);
   const [replacing, setReplacing] = useState(false);
   const [flagging, setFlagging] = useState(false);
 
@@ -285,7 +284,7 @@ function TrackView({ track, settings }: Readonly<{ track: TrackDetail; settings:
               track={track}
               deleting={deleteBusy}
               onQueue={(next) => enqueue.mutate(next)}
-              onEditTags={() => setEditingTags(true)}
+              onEditTags={() => setSearch({ tab: "details" })}
               onFlag={() => setFlagging(true)}
               onReplace={() => setReplacing(true)}
               onSwitch={() => setSwitching(track.enabled ? "disable" : "enable")}
@@ -473,9 +472,12 @@ function TrackView({ track, settings }: Readonly<{ track: TrackDetail; settings:
           <ProgrammingCard track={track} canEdit={canEdit} />
         </div>
       </div>
-      <div className="grid two track-tab" hidden={tab !== "details"}>
-        <CoverCard track={track} />
-        <DetailsCard track={track} />
+      <div className="stack track-tab" hidden={tab !== "details"}>
+        <TagsForm track={track} />
+        <div className="grid two">
+          <CoverCard track={track} />
+          <DetailsCard track={track} />
+        </div>
       </div>
       <div className="stack track-tab" hidden={tab !== "plays"}>
         <PlaysCard track={track} />
@@ -490,14 +492,6 @@ function TrackView({ track, settings }: Readonly<{ track: TrackDetail; settings:
         current={track.flag_comment ?? null}
       />
       <ReplaceFileDialog track={track} open={replacing} onClose={() => setReplacing(false)} />
-      <TagsDialog
-        open={editingTags}
-        onClose={() => setEditingTags(false)}
-        selection={{ track_ids: [track.id] }}
-        tracks={1}
-        current={currentTags(track)}
-        genres={track.musicbrainz?.genres ?? []}
-      />
       <DisableDialog
         open={switching === "disable"}
         onClose={() => setSwitching(null)}
@@ -1250,20 +1244,6 @@ function fadeRegions(
 }
 
 /** What the scanner read from the file, to start a tag edit from. */
-/** What the scanner read from the file, to start a tag edit from. */
-function currentTags(track: TrackDetail): TagValues {
-  return {
-    title: track.title,
-    artist: track.artist,
-    album: track.album,
-    album_artist: track.album_artist,
-    year: track.file.year_tag,
-    genre: track.genre,
-    track: track.file.track_number,
-    disc: track.file.disc_number,
-  };
-}
-
 function ProgrammingCard({ track, canEdit }: Readonly<{ track: TrackDetail; canEdit: boolean }>) {
   const [dialog, setDialog] = useState<"labels" | "programming" | null>(null);
   const labelsOn = useModule("labels");
@@ -1350,12 +1330,12 @@ function ProgrammingCard({ track, canEdit }: Readonly<{ track: TrackDetail; canE
             <dd>{mb.album ?? "–"}</dd>
             <dt>{t("selection.recordLabel")}</dt>
             <dd>
-              {mb.record_label ?? "–"}
+              {track.record_label ?? "–"}
               {mb.catalog_number && <span className="muted"> · {mb.catalog_number}</span>}
             </dd>
             <dt>{t("selection.isrc")}</dt>
             <dd>
-              <code>{mb.isrc ?? "–"}</code>
+              <code>{track.isrc ?? "–"}</code>
             </dd>
             {mb.genres.length > 0 && (
               <>
