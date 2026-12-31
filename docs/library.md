@@ -87,7 +87,7 @@ Identification needs the station's own **AcoustID application key** (free keys a
    - the tied releases are on several albums, some of them studio albums (an album with no secondary type): only those are kept, the singles, compilations and live albums dropped; then
    - the tied releases are editions of one album: the earliest is picked, as a search does.
 4. **MusicBrainz** gives the release's tags, once per release (not per file). A file AcoustID does not know is [searched on MusicBrainz](#searching-musicbrainz) by its title and artist: what is found waits for review, never applied by itself.
-5. **Cover Art Archive:** the release's front cover (500 px), saved as `cover.jpg` in the album folder unless one is there already.
+5. **Cover Art Archive:** the release's front cover at its full size, saved as `cover.jpg` in the album folder unless one is there already.
 
 A match is **confident** when its AcoustID score is at least `min_score` (0.9) and it points to a single release: the file is imported with its tags. Otherwise the file keeps its own tags, unless a candidate is picked in the buffer zone, and is marked **needs review**, with the reason and the candidate releases (`track_identifications` once imported):
 
@@ -215,9 +215,11 @@ The two JPEGs are **files**, in the covers folder (`HERON_COVERS_DIR`, `/var/lib
 
 A `fetch_covers` library task looks up albums without a cover, at one request a second to MusicBrainz and to the Cover Art Archive:
 
-1. An album with a MusicBrainz release ID gets that release's front cover (500 px).
+1. An album with a MusicBrainz release ID gets that release's front cover.
 2. Otherwise, MusicBrainz is searched for releases by the album and its album artist (or artist). The best result is taken when its score is at least 90 out of 100 and it has a front cover (the next ones are tried, while they score 90 or more).
 3. An unsure search (no result that high, or none with a cover) sets no cover: its results scoring at least 50, at most 5, wait on the **review screen** (*To do › Missing covers*) as candidates, with their cover. An operator picks one, which is then fetched, or refuses them all.
+
+Front covers are fetched at their full size, as uploaded to the archive; a PNG becomes a JPEG. The archive's 1200 px copy is taken instead when the original is over 10 MB, is not an image Heron reads (a PDF) or cannot be fetched. Heron's own copy, for display, stays 600 px.
 
 An album looked up is not looked up again by itself (found, unsure, not found or failed); asking for it does. Ask from the track list (*Find covers* on a selection), from *Settings › Library* (*Find missing covers now*: every album without a cover), or with `POST /api/v1/covers/fetch`. A track's page can also *search the Cover Art Archive*: the results are shown as candidates, even when one is sure.
 

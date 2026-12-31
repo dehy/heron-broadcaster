@@ -132,8 +132,10 @@ pub struct MockState {
     pub acoustid: HashMap<String, Value>,
     /// Release MBID → MusicBrainz release.
     pub releases: HashMap<String, Value>,
-    /// Release MBIDs with a front cover.
+    /// Release MBID → front cover, as uploaded.
     pub covers: HashMap<String, Vec<u8>>,
+    /// Release MBID → its 1200 px copy.
+    pub cover_copies: HashMap<String, Vec<u8>>,
     /// When set, each cover waits for a permit before it is sent.
     pub cover_gate: Option<Arc<tokio::sync::Semaphore>>,
     /// Artist MBID → MusicBrainz artist with its relationships.
@@ -163,7 +165,7 @@ impl Mock {
             .route("/ws/2/recording", get(search_recordings))
             .route("/ws/2/release/{id}", get(release))
             .route("/ws/2/artist/{id}", get(artist))
-            .route("/caa/release/{id}/front-500", get(cover))
+            .route("/caa/release/{id}/{size}", get(cover))
             .with_state(state.clone());
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
@@ -290,14 +292,20 @@ async fn artist(
 async fn cover(
     state: Shared,
     headers: axum::http::HeaderMap,
-    UrlPath(id): UrlPath<String>,
+    UrlPath((id, size)): UrlPath<(String, String)>,
 ) -> Response {
     log(&state, Service::CoverArt, &headers);
     let gate = state.lock().unwrap().cover_gate.clone();
     if let Some(gate) = gate {
         gate.acquire().await.unwrap().forget();
     }
-    match state.lock().unwrap().covers.get(&id) {
+    let state = state.lock().unwrap();
+    let covers = match size.as_str() {
+        "front" => &state.covers,
+        "front-1200" => &state.cover_copies,
+        _ => return StatusCode::BAD_REQUEST.into_response(),
+    };
+    match covers.get(&id) {
         Some(jpeg) => jpeg.clone().into_response(),
         None => StatusCode::NOT_FOUND.into_response(),
     }
