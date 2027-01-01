@@ -302,6 +302,18 @@ function TrackMatch({
   );
 }
 
+/** What the manual form starts from: the words searched, the `song` picked from the search with its fixes, or the track's `own` tags. */
+function manualDraft(own: Draft, view: View, query: Query, song: Parameters<typeof tagsDraft>[0], fixes: Fixes): Draft {
+  if (view === "search") {
+    return withSearch(own, query, own);
+  }
+  if (!song) {
+    return own;
+  }
+  const fixed = Object.fromEntries(Object.entries(fixes).map(([field, value]) => [field, value ?? ""]));
+  return { ...tagsDraft(song), ...fixed };
+}
+
 /** The library's tracks reviewed one after another. */
 export function LibraryReviewDialog({
   queue,
@@ -521,16 +533,8 @@ export function LibraryReviewDialog({
     });
   };
   const toManual = () => {
-    const own = draftOf(track);
-    if (view === "search") {
-      setDraft(withSearch(own, query, own));
-    } else if (picked && preview.data) {
-      // The song picked from the search, with its fixes.
-      const fixed = Object.fromEntries(Object.entries(fixes).map(([field, value]) => [field, value ?? ""]));
-      setDraft({ ...tagsDraft(preview.data.applied), ...fixed });
-    } else {
-      setDraft(own);
-    }
+    const song = picked ? preview.data?.applied : undefined;
+    setDraft(manualDraft(draftOf(track), view, query, song, fixes));
     setView("manual");
   };
   const usePicked = (candidate: Candidate) => {

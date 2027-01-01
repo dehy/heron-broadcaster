@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { describe, expect, it, vi } from "vitest";
 import type { Schemas } from "../api";
 import { t } from "../i18n";
-import { answer, calls, renderApp, sent } from "../test/render";
+import { answer, renderApp, sent } from "../test/render";
 import { AlbumPicker, CandidateText, KindFilter, ReviewDialog, albumRows, reasonText, rowKeys } from "./BufferReview";
 
 type Candidate = Schemas["ReviewCandidate"];
@@ -301,10 +301,9 @@ describe("ReviewDialog", () => {
     fireEvent.change(year, { target: { value: "1997" } });
     press("a");
     await waitFor(() => expect(onClose).toHaveBeenCalled());
-    expect(bodies("POST /api/v1/staging/files/tags")).toEqual([
-      { file_ids: [1], set: { title: "Hunter", artist: "Björk", year: "1997", track: "1" } },
+    expect(bodies("POST /api/v1/staging/files/{id}/choice")).toEqual([
+      { kind: "own", set: { title: "Hunter", artist: "Björk", year: "1997", track: "1" } },
     ]);
-    expect(bodies("POST /api/v1/staging/files/{id}/choice")).toEqual([{ kind: "own" }]);
   });
 
   it("fills the tags by hand with the words searched", () => {
@@ -337,12 +336,9 @@ describe("ReviewDialog", () => {
     press("m");
     press("a");
     await waitFor(() => expect(onClose).toHaveBeenCalled());
-    expect(bodies("POST /api/v1/staging/files/tags")).toEqual([{ file_ids: [1], set: { title: "Real Hit" } }]);
-    // The choice is refused once the edits have the file identified again.
-    expect(calls.map((call) => call.path).filter((path) => /choice|files\/tags/.test(path))).toEqual([
-      "/api/v1/staging/files/{id}/choice",
-      "/api/v1/staging/files/tags",
-    ]);
+    // In one request: a wrong tag leaves the file to review.
+    expect(bodies("POST /api/v1/staging/files/{id}/choice")).toEqual([{ kind: "own", set: { title: "Real Hit" } }]);
+    expect(sent("POST /api/v1/staging/files/tags")).toEqual([]);
   });
 
   it("discards a copy of a track of the library, once asked again", async () => {
@@ -373,7 +369,7 @@ describe("ReviewDialog", () => {
     fireEvent.change(select, { target: { value: "4" } });
     fireEvent.click(button(t("buffer.review.manual")));
     fireEvent.click(button(t("buffer.review.acceptTags")));
-    await waitFor(() => expect(bodies("POST /api/v1/staging/files/{id}/choice")).toEqual([{ kind: "own" }]));
+    await waitFor(() => expect(bodies("POST /api/v1/staging/files/{id}/choice")).toEqual([{ kind: "own", set: {} }]));
     expect(bodies("POST /api/v1/staging/files/preparation")).toEqual([
       { file_ids: [1], remove_categories: [], add_categories: [{ category_id: 4, weight: 1 }] },
       { file_ids: [1], add_categories: [{ category_id: 4, weight: 1 }] },

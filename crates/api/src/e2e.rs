@@ -4188,6 +4188,39 @@ async fn uploads_wait_in_the_buffer_zone_until_imported() {
     assert_eq!(song["own_tags"]["artist"], json!(null));
     assert_eq!(song["planned_path"], "The Band/Unknown Album/Song.wav");
 
+    // Its own tags chosen with edits, in one request: all of it or nothing.
+    let choice = format!("/staging/files/{id}/choice");
+    let (status, _) = admin
+        .send(
+            Method::POST,
+            &choice,
+            json!({"kind": "own", "set": {"title": "Other", "year": "nineteen"}}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "not a year");
+    let song = admin.get(&format!("/staging/uploads/{id}")).await;
+    assert_eq!(
+        (&song["status"], &song["choice"], &song["tags"]["title"]),
+        (&json!("ready"), &json!(null), &json!("Song")),
+        "{song}"
+    );
+    let (status, song) = admin
+        .send(
+            Method::POST,
+            &choice,
+            json!({"kind": "own", "set": {"album": "First"}}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{song}");
+    assert_eq!(
+        song["tag_edits"],
+        json!({"artist": "The Band", "title": "Song", "album": "First"})
+    );
+    stager.identify_once().await.unwrap();
+    let song = admin.get(&format!("/staging/uploads/{id}")).await;
+    assert_eq!(song["choice"]["kind"], "own", "{song}");
+    assert_eq!(song["planned_path"], "The Band/First/Song.wav");
+
     // Not while it is imported.
     sqlx::query("UPDATE staged_files SET status = 'importing' WHERE id = ?")
         .bind(id)
@@ -4257,14 +4290,10 @@ async fn uploads_wait_in_the_buffer_zone_until_imported() {
         1,
         "the discarded one"
     );
-    let written = heron_library::tags::read(
-        &station
-            .library
-            .path()
-            .join("The Band/Unknown Album/Song.wav"),
-    )
-    .unwrap()
-    .tags;
+    let written =
+        heron_library::tags::read(&station.library.path().join("The Band/First/Song.wav"))
+            .unwrap()
+            .tags;
     assert_eq!(
         (written.artist.as_deref(), written.title.as_deref()),
         (Some("The Band"), Some("Song")),
@@ -4286,7 +4315,7 @@ async fn uploads_wait_in_the_buffer_zone_until_imported() {
         .await;
     assert_eq!(page["total"], 1, "{page}");
     let track = &page["items"][0];
-    assert_eq!(track["path"], "The Band/Unknown Album/Song.wav");
+    assert_eq!(track["path"], "The Band/First/Song.wav");
     assert_eq!(track["artist"], "The Band");
     assert_eq!(track["labels"][0]["name"], "live");
     assert_eq!(

@@ -1090,19 +1090,7 @@ export function ReviewDialog({
       ...draftChanges(draft, tagsDraft(file.tags ?? file.own_tags)),
     };
     categorize();
-    // The choice first: it needs a ready file, which edits make wait for the librarian.
-    choose.mutate(
-      { kind: "own" },
-      {
-        onSuccess: () => {
-          if (Object.keys(set).length > 0) {
-            tags.mutate({ set }, { onSuccess: () => next(file.id) });
-          } else {
-            next(file.id);
-          }
-        },
-      },
-    );
+    choose.mutate({ kind: "own", set }, { onSuccess: () => next(file.id) });
   };
   const fixTag = (field: TagField, value: string, before: string) => {
     if (value.trim() === before.trim()) {

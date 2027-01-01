@@ -838,8 +838,13 @@ pub enum ChoiceRequest {
         release_id: String,
         recording_id: String,
     },
-    /// Keep the file's own tags.
-    Own,
+    /// Keep the file's own tags, with these edits on top of those made before.
+    Own {
+        /// As `set` of `POST /staging/files/tags`.
+        #[serde(default)]
+        #[schema(value_type = std::collections::HashMap<String, Option<String>>)]
+        set: FieldValues,
+    },
     /// Search MusicBrainz for a title and an artist (an album helps): the
     /// recordings found replace the file's candidates.
     Search {
@@ -871,8 +876,12 @@ async fn choose(
             "only files ready to import can be changed".to_owned(),
         ));
     }
+    let mut edits = file.tag_edits.clone();
     let choice = match request {
-        ChoiceRequest::Own => StagedChoice::Own,
+        ChoiceRequest::Own { set } => {
+            edits.extend(normalized(&set)?);
+            StagedChoice::Own
+        }
         ChoiceRequest::Search {
             title,
             artist,
@@ -919,11 +928,12 @@ async fn choose(
     let keep_base = matches!(choice, StagedChoice::Search { .. });
     let updated = sqlx::query(
         "UPDATE staged_files SET choice = ?, base_tags = IF(?, base_tags, NULL),
-             status = 'identifying', error = NULL
+             tag_edits = ?, status = 'identifying', error = NULL
          WHERE id = ? AND status = 'ready'",
     )
     .bind(json)
     .bind(keep_base)
+    .bind(edits_json(&edits)?)
     .bind(id)
     .execute(&state.pool)
     .await?
@@ -1119,6 +1129,33 @@ const EDITABLE: [TagField; 7] = [
     TagField::Disc,
 ];
 
+/// The fields to set, as stored; refused when one cannot be edited here or
+/// has a wrong value.
+fn normalized(set: &FieldValues) -> ApiResult<FieldValues> {
+    let mut values = FieldValues::new();
+    for (field, value) in set {
+        if !EDITABLE.contains(field) {
+            return Err(ApiError::Invalid(format!(
+                "{field:?} cannot be edited here"
+            )));
+        }
+        let value = match value {
+            Some(value) => Some(field.normalize(value).map_err(ApiError::Invalid)?),
+            None => None,
+        };
+        values.insert(*field, value);
+    }
+    Ok(values)
+}
+
+/// A file's edits as its row holds them: nothing without any.
+fn edits_json(edits: &FieldValues) -> ApiResult<Option<String>> {
+    (!edits.is_empty())
+        .then(|| serde_json::to_string(edits))
+        .transpose()
+        .map_err(|error| ApiError::Internal(error.to_string()))
+}
+
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StagedTagEdit {
@@ -1153,19 +1190,12 @@ async fn edit_staged_tags(
     if edit.set.is_empty() && edit.reset.is_empty() {
         return Err(ApiError::Invalid("no field to edit".to_owned()));
     }
-    let mut set = FieldValues::new();
-    for (field, value) in &edit.set {
-        if !EDITABLE.contains(field) || edit.reset.contains(field) {
-            return Err(ApiError::Invalid(format!(
-                "{field:?} cannot be edited here"
-            )));
-        }
-        let value = match value {
-            Some(value) => Some(field.normalize(value).map_err(ApiError::Invalid)?),
-            None => None,
-        };
-        set.insert(*field, value);
+    if let Some(field) = edit.reset.iter().find(|field| edit.set.contains_key(field)) {
+        return Err(ApiError::Invalid(format!(
+            "{field:?} cannot be both set and reset"
+        )));
     }
+    let set = normalized(&edit.set)?;
 
     let mut tx = state.pool.begin().await?;
     let mut query = sqlx::QueryBuilder::new(
@@ -1188,10 +1218,7 @@ async fn edit_staged_tags(
         for field in &edit.reset {
             edits.remove(field);
         }
-        let edits = (!edits.is_empty())
-            .then(|| serde_json::to_string(&edits))
-            .transpose()
-            .map_err(|error| ApiError::Internal(error.to_string()))?;
+        let edits = edits_json(&edits)?;
         // Ready files wait for the librarian to work their tags and path
         // out again.
         sqlx::query(
