@@ -98,8 +98,8 @@ export function tagsDraft(tags: StagedTags | null | undefined): Draft {
   return draft;
 }
 
-/** An album given to the search by its MusicBrainz address or ID, not its name. */
-const ALBUM_ID = /musicbrainz\.org\/|^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+/** An album given to the search by its MusicBrainz ID, or its address on any host (as `AlbumId::parse` of heron-librarian), not its name. */
+const ALBUM_ID = /musicbrainz\.org\/|(^|\/)[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\/*([?#]|$)/i;
 
 /** `draft` with the words typed to search MusicBrainz, where they differ from `own`, what the search started from. */
 export function withSearch(draft: Draft, query: Query, own: Draft): Draft {
@@ -1090,12 +1090,19 @@ export function ReviewDialog({
       ...draftChanges(draft, tagsDraft(file.tags ?? file.own_tags)),
     };
     categorize();
-    const own = () => choose.mutate({ kind: "own" }, { onSuccess: () => next(file.id) });
-    if (Object.keys(set).length > 0) {
-      tags.mutate({ set }, { onSuccess: own });
-    } else {
-      own();
-    }
+    // The choice first: it needs a ready file, which edits make wait for the librarian.
+    choose.mutate(
+      { kind: "own" },
+      {
+        onSuccess: () => {
+          if (Object.keys(set).length > 0) {
+            tags.mutate({ set }, { onSuccess: () => next(file.id) });
+          } else {
+            next(file.id);
+          }
+        },
+      },
+    );
   };
   const fixTag = (field: TagField, value: string, before: string) => {
     if (value.trim() === before.trim()) {

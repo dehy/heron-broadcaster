@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { describe, expect, it, vi } from "vitest";
 import type { Schemas } from "../api";
 import { t } from "../i18n";
-import { answer, renderApp, sent } from "../test/render";
+import { answer, calls, renderApp, sent } from "../test/render";
 import { AlbumPicker, CandidateText, KindFilter, ReviewDialog, albumRows, reasonText, rowKeys } from "./BufferReview";
 
 type Candidate = Schemas["ReviewCandidate"];
@@ -316,7 +316,13 @@ describe("ReviewDialog", () => {
   });
 
   it("does not take an album's MusicBrainz address for its name", () => {
-    for (const id of ["https://musicbrainz.org/release/1f0a1b6c-5ad5-4c1c-9d4c-0a2c5e6f7a8b", "1f0a1b6c-5ad5-4c1c-9d4c-0a2c5e6f7a8b"]) {
+    const mbid = "1f0a1b6c-5ad5-4c1c-9d4c-0a2c5e6f7a8b";
+    for (const id of [
+      mbid,
+      `https://musicbrainz.org/release/${mbid}`,
+      `https://mirror.example/release-group/${mbid}/?tab=x#top`,
+      `release/${mbid}`,
+    ]) {
       review([staged(1)]);
       press("s");
       fireEvent.change(screen.getByRole("textbox", { name: t("buffer.review.albumOptional") }), { target: { value: id } });
@@ -332,6 +338,11 @@ describe("ReviewDialog", () => {
     press("a");
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(bodies("POST /api/v1/staging/files/tags")).toEqual([{ file_ids: [1], set: { title: "Real Hit" } }]);
+    // The choice is refused once the edits have the file identified again.
+    expect(calls.map((call) => call.path).filter((path) => /choice|files\/tags/.test(path))).toEqual([
+      "/api/v1/staging/files/{id}/choice",
+      "/api/v1/staging/files/tags",
+    ]);
   });
 
   it("discards a copy of a track of the library, once asked again", async () => {
