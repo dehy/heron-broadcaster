@@ -8190,6 +8190,8 @@ export interface components {
             artist?: string | null;
             country?: string | null;
             date?: string | null;
+            /** Format: int32 */
+            height?: number | null;
             /** Format: int64 */
             id: number;
             release_id: string;
@@ -8201,6 +8203,11 @@ export interface components {
             /** @description The release's front cover (250 px) on the Cover Art Archive. */
             thumbnail_url: string;
             title?: string | null;
+            /**
+             * Format: int32
+             * @description The size the cover would be fetched at, when the archive gave it.
+             */
+            width?: number | null;
         };
         /** @description Whether a cover is not safe for work. */
         CoverNsfw: {

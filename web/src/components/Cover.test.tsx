@@ -75,10 +75,11 @@ describe("CoverCard", () => {
     renderApp(
       <CoverCard
         track={track(null, [
-          { id: 4, release_id: "r", title: "Pastel Blues", artist: "Nina Simone", score: 72, thumbnail_url: "/t" },
+          { id: 4, release_id: "r", title: "Pastel Blues", artist: "Nina Simone", score: 72, thumbnail_url: "/t", width: 3000, height: 2990 },
         ])}
       />,
     );
+    expect(screen.getByText("3000 × 2990 px")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: t("cover.useThis") }));
     await waitFor(() => expect(sent("POST /api/v1/covers/candidates/{id}/accept")).toHaveLength(1));
     expect(sent("POST /api/v1/covers/candidates/{id}/accept")[0]?.options).toMatchObject({

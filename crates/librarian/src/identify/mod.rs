@@ -33,6 +33,13 @@ const ATTEMPTS: u32 = 6;
 const MAX_BACK_OFF: Duration = Duration::from_secs(8);
 /// A full-size cover is several megabytes, from a slow server.
 const COVER_TIMEOUT: Duration = Duration::from_secs(60);
+/// A cover's size is only a help to choose: not waited for as long.
+const SIZE_TIMEOUT: Duration = Duration::from_secs(15);
+/// The most read of a cover to find its size: what a file holds before it
+/// (a colour profile, a thumbnail) is rarely over a few hundred kB.
+const SIZE_BYTES: usize = 1024 * 1024;
+/// The longest side of the archive's copy kept when the original is not.
+const COPY_SIDE: u32 = 1200;
 
 /// Base URLs, configurable for mirrors and tests.
 #[derive(Clone, Debug)]
@@ -481,6 +488,42 @@ impl Identifier {
                 None
             }
         })
+    }
+
+    /// The size [`Self::cover`] would fetch a release's front cover at, read
+    /// from the first bytes of the original. `None` without a cover, or when
+    /// they do not say.
+    pub async fn cover_size(&self, release_id: &str) -> Result<Option<(u32, u32)>, IdentifyError> {
+        let url = format!("{}/release/{release_id}/front", self.endpoints.cover_art);
+        let response = self
+            .send("Cover Art Archive", &self.cover_art, || {
+                self.http.get(&url).timeout(SIZE_TIMEOUT)
+            })
+            .await;
+        let mut response = match response {
+            Ok(response) => response,
+            Err(IdentifyError::Service { status: 404, .. }) => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        let too_large = response
+            .content_length()
+            .is_some_and(|length| length > covers::MAX_BYTES as u64);
+        let mut start = Vec::new();
+        let mut tried = 0;
+        while let Some(chunk) = response.chunk().await? {
+            start.extend_from_slice(&chunk);
+            // Chunks are a few kB: not read again for each.
+            if start.len() - tried >= 64 * 1024 {
+                if let Some(size) = covers::size(&start) {
+                    return Ok(Some(kept_size(size, too_large)));
+                }
+                tried = start.len();
+            }
+            if start.len() >= SIZE_BYTES {
+                return Ok(None);
+            }
+        }
+        Ok(covers::size(&start).map(|size| kept_size(size, too_large)))
     }
 
     /// The address of a release's front cover thumbnail (250 px), for
@@ -957,6 +1000,18 @@ impl AlbumId {
             Self::Either(id) => format!("(rgid:{id} OR reid:{id})"),
         }
     }
+}
+
+/// The size kept of a cover of this size: the archive's copy's when the
+/// original is too large to be.
+fn kept_size((width, height): (u32, u32), too_large: bool) -> (u32, u32) {
+    let longest = width.max(height);
+    if longest <= COPY_SIDE || !(too_large || longest > covers::MAX_SIDE) {
+        return (width, height);
+    }
+    let scaled =
+        |side: u32| (u64::from(side) * u64::from(COPY_SIDE) / u64::from(longest)).max(1) as u32;
+    (scaled(width), scaled(height))
 }
 
 /// A MusicBrainz ID: 8-4-4-4-12 hexadecimal digits.
@@ -1535,6 +1590,15 @@ impl MbRelease {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_cover_too_large_to_keep_has_the_size_of_the_archives_copy() {
+        use super::kept_size;
+        assert_eq!(kept_size((3000, 2990), false), (3000, 2990));
+        assert_eq!(kept_size((6000, 3000), true), (1200, 600));
+        assert_eq!(kept_size((12_000, 12_000), false), (1200, 1200));
+        assert_eq!(kept_size((900, 900), true), (900, 900));
+    }
+
     #[test]
     fn edition_notes_are_left_out_of_searches() {
         use super::search_title;

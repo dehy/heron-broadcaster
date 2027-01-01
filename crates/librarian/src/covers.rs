@@ -248,6 +248,26 @@ async fn save_candidates(
         .execute(pool)
         .await?;
     }
+    for hit in hits {
+        let size = match identifier.cover_size(&hit.id).await {
+            Ok(size) => size,
+            Err(error) => {
+                // The archive is slow or down: the others are not waited for.
+                tracing::info!(release_id = hit.id, %error, "cover sizes not read");
+                break;
+            }
+        };
+        sqlx::query(
+            "UPDATE cover_candidates SET width = ?, height = ?
+             WHERE album_key = ? AND release_id = ?",
+        )
+        .bind(size.map(|(width, _)| width))
+        .bind(size.map(|(_, height)| height))
+        .bind(album_key)
+        .bind(&hit.id)
+        .execute(pool)
+        .await?;
+    }
     Ok(())
 }
 

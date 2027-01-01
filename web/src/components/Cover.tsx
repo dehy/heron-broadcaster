@@ -174,6 +174,11 @@ export function CoverCandidates({
               <span className="small muted">
                 {[candidate.date, candidate.country].filter(Boolean).join(" · ")}
               </span>
+              {candidate.width && candidate.height && (
+                <span className="small muted">
+                  {candidate.width} × {candidate.height} px
+                </span>
+              )}
               <span className="small muted">{t("cover.score", { score: candidate.score })}</span>
               {canEdit && (
                 <button

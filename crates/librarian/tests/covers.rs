@@ -143,6 +143,14 @@ async fn albums_get_covers_or_candidates() {
     assert_eq!((release_id.as_str(), *score), (id(3).as_str(), 70));
     assert!(thumbnail.ends_with(&format!("/release/{}/front-250", id(3))));
 
+    let size: (Option<u32>, Option<u32>) =
+        sqlx::query_as("SELECT width, height FROM cover_candidates WHERE id = ?")
+            .bind(candidate)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+    assert_eq!(size, (Some(700), Some(700)), "of the original");
+
     // Looked up once: not again in the background.
     let looked_up: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM cover_lookups")
         .fetch_one(pool)

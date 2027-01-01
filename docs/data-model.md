@@ -74,7 +74,7 @@ See [Library management – Cover art](library.md#cover-art).
 | `track_covers` | track_id, cover_hash, source, detail, updated_by, updated_at — a track's own cover, in place of its album's |
 | `nsfw_covers` | hash (the key, as `covers`, without a foreign key: the mark outlives the image) — the images marked [NSFW](library.md#nsfw-covers) |
 | `cover_lookups` | album_key, status (found, candidates, not_found, failed), error, looked_up_at — albums looked up on the Cover Art Archive, not looked up again by themselves |
-| `cover_candidates` | id, album_key, release_id, title, artist, date, country, score (MusicBrainz's, 0 to 100), thumbnail_url, status (pending, accepted, refused), created_at — the results of an unsure search, for the review screen |
+| `cover_candidates` | id, album_key, release_id, title, artist, date, country, score (MusicBrainz's, 0 to 100), thumbnail_url, width and height (the size the cover would be fetched at), status (pending, accepted, refused), created_at — the results of an unsure search, for the review screen |
 | `tracks` (added) | album_key (generated: MD5 of the release ID, else of the album artist or artist and the album, lowercased and trimmed; NULL without album and release ID) |
 | `stations` (added) | logo_hash (a cover: the station logo) |
 

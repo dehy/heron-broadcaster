@@ -21,6 +21,7 @@ What changed in each release of Heron. Before upgrading, read the release's note
 - **HLS listeners in the statistics:** counted from their playlist requests, with their sessions, countries and departures, once `HERON_HLS_TOKEN` is set. It can trust several reverse proxies (`HERON_HLS_TRUSTED_PROXY`), so another server nearer to the listeners can serve them too ([HLS – From another server](docs/hls.md#from-another-server)). No address is stored ([HLS – Counting listeners](docs/hls.md#counting-listeners)).
 - **The *Certification* page warns that HLS is not supported:** listeners of HLS outputs, once there are any, are in no export or delivery ([Audience certification](docs/certification.md#limitations)).
 - **Live monitor** (M20): a button at the top of the menu plays the station straight from its engine, about 0.3 s behind the air instead of the 8 to 10 s of a stream, **processed or raw** (before the processing chain, without touching the air), in Opus or uncompressed: to tune the sound by ear ([Web UI – Live monitor](docs/web.md#live-monitor), [API – Live monitor](docs/api.md#live-monitor)).
+- **The size of each cover found** on the Cover Art Archive is shown before one is picked ([Library management – The Cover Art Archive](docs/library.md#the-cover-art-archive)).
 
 ### Changed
 
