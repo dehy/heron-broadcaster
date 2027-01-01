@@ -539,6 +539,7 @@ export function LibraryReviewDialog({
   };
 
   const busy = taskId !== null || keep.isPending || !track;
+  const manualWaits = view === "match" && picked !== null && preview.isPending;
   const acceptBy: Record<View, (() => void) | undefined> = {
     match: acceptMatch,
     search: undefined,
@@ -555,7 +556,7 @@ export function LibraryReviewDialog({
           " ": () => playOrPause(audio.current),
           d: () => setConfirming(true),
           s: () => setView("search"),
-          m: toManual,
+          m: manualWaits ? undefined : toManual,
           a: acceptBy[view],
           ...(view === "search" ? rowKeys(albums.rows, usePicked) : {}),
         },
@@ -575,6 +576,7 @@ export function LibraryReviewDialog({
       onAccept={acceptMatch}
       backToMatch={current !== undefined}
       manualFirst={searched && candidates.length === 0}
+      manualWaits={manualWaits}
       onManual={toManual}
       draftBad={draftInvalid(draft)}
       onAcceptManual={() => void acceptManual()}

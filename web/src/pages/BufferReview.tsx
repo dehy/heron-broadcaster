@@ -98,10 +98,16 @@ export function tagsDraft(tags: StagedTags | null | undefined): Draft {
   return draft;
 }
 
+/** An album given to the search by its MusicBrainz address or ID, not its name. */
+const ALBUM_ID = /musicbrainz\.org\/|^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
 /** `draft` with the words typed to search MusicBrainz, where they differ from `own`, what the search started from. */
 export function withSearch(draft: Draft, query: Query, own: Draft): Draft {
   const typed = (["title", "artist", "album"] as const).filter(
-    (field) => query[field].trim() && query[field].trim() !== own[field]?.trim(),
+    (field) =>
+      query[field].trim() &&
+      query[field].trim() !== own[field]?.trim() &&
+      !(field === "album" && ALBUM_ID.test(query.album.trim())),
   );
   return { ...draft, ...Object.fromEntries(typed.map((field) => [field, query[field].trim()])) };
 }
@@ -728,6 +734,7 @@ export function ReviewFooter({
   onAccept,
   backToMatch,
   manualFirst,
+  manualWaits = false,
   onManual,
   draftBad,
   onAcceptManual,
@@ -745,6 +752,8 @@ export function ReviewFooter({
   onAccept: () => void;
   backToMatch: boolean;
   manualFirst: boolean;
+  /** The tags the manual form starts from are still on their way. */
+  manualWaits?: boolean;
   onManual: () => void;
   draftBad: boolean;
   onAcceptManual: () => void;
@@ -771,7 +780,7 @@ export function ReviewFooter({
           {t("buffer.review.wrongSong")}
           <kbd>S</kbd>
         </button>
-        <button type="button" className="btn" disabled={busy} onClick={onManual}>
+        <button type="button" className="btn" disabled={busy || manualWaits} onClick={onManual}>
           {t("buffer.review.notOnMb")}
           <kbd>M</kbd>
         </button>
@@ -1075,7 +1084,11 @@ export function ReviewDialog({
     if (!file) {
       return;
     }
-    const set = draftChanges(draft, tagsDraft(file.tags ?? file.own_tags));
+    // The file goes back to its own tags, the edits made before on top: what differs from either is said.
+    const set = {
+      ...draftChanges(draft, tagsDraft(file.own_tags ?? file.tags)),
+      ...draftChanges(draft, tagsDraft(file.tags ?? file.own_tags)),
+    };
     categorize();
     const own = () => choose.mutate({ kind: "own" }, { onSuccess: () => next(file.id) });
     if (Object.keys(set).length > 0) {

@@ -221,6 +221,9 @@ describe("LibraryReviewDialog", () => {
     const found = [{ ...candidate("live", "live"), editions: 1 }];
     show(track({ identification: { status: "kept" }, identification_candidates: found } as never));
     fireEvent.click(await screen.findByRole("button", { name: t("buffer.use") }));
+    // Not before its tags are there: the form would show the track's own.
+    press("m");
+    expect(button(t("buffer.review.notOnMb")).disabled).toBe(true);
     fireEvent.change(await albumCell(), { target: { value: "Album, live" } });
     fireEvent.blur(await albumCell());
     press("m");

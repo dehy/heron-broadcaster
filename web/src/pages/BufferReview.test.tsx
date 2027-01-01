@@ -315,6 +315,25 @@ describe("ReviewDialog", () => {
     expect((screen.getByRole("combobox", { name: t("buffer.tag.artist") }) as HTMLInputElement).value).toBe("Somebody");
   });
 
+  it("does not take an album's MusicBrainz address for its name", () => {
+    for (const id of ["https://musicbrainz.org/release/1f0a1b6c-5ad5-4c1c-9d4c-0a2c5e6f7a8b", "1f0a1b6c-5ad5-4c1c-9d4c-0a2c5e6f7a8b"]) {
+      review([staged(1)]);
+      press("s");
+      fireEvent.change(screen.getByRole("textbox", { name: t("buffer.review.albumOptional") }), { target: { value: id } });
+      fireEvent.click(button(t("buffer.review.manual")));
+      expect((screen.getByRole("combobox", { name: t("buffer.tag.album") }) as HTMLInputElement).value).toBe("Album");
+      cleanup();
+    }
+  });
+
+  it("keeps the tags shown that the release gave, when they are accepted by hand", async () => {
+    const onClose = review([staged(1, { tags: { ...TAGS, title: "Real Hit" }, own_tags: TAGS })]);
+    press("m");
+    press("a");
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(bodies("POST /api/v1/staging/files/tags")).toEqual([{ file_ids: [1], set: { title: "Real Hit" } }]);
+  });
+
   it("discards a copy of a track of the library, once asked again", async () => {
     const onClose = review([staged(1, { flags: ["duplicate_in_library"], duplicate_of_track_id: 9 })]);
     expect(screen.getByRole("link", { name: t("buffer.review.openTrack") }).getAttribute("href")).toBe("/library/9");
