@@ -307,6 +307,14 @@ describe("ReviewDialog", () => {
     expect(bodies("POST /api/v1/staging/files/{id}/choice")).toEqual([{ kind: "own" }]);
   });
 
+  it("fills the tags by hand with the words searched", () => {
+    review([staged(1)]);
+    press("s");
+    fireEvent.change(screen.getByRole("textbox", { name: t("buffer.tag.artist") }), { target: { value: "Somebody" } });
+    fireEvent.click(button(t("buffer.review.manual")));
+    expect((screen.getByRole("combobox", { name: t("buffer.tag.artist") }) as HTMLInputElement).value).toBe("Somebody");
+  });
+
   it("discards a copy of a track of the library, once asked again", async () => {
     const onClose = review([staged(1, { flags: ["duplicate_in_library"], duplicate_of_track_id: 9 })]);
     expect(screen.getByRole("link", { name: t("buffer.review.openTrack") }).getAttribute("href")).toBe("/library/9");

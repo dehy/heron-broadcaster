@@ -89,12 +89,21 @@ const SIZES: Record<string, string> = {
 /** The text of each tag field of the manual form. */
 export type Draft = Partial<Record<TagField, string>>;
 
-function draftOf(tags: StagedTags | null | undefined): Draft {
+/** The manual form with these tags. */
+export function tagsDraft(tags: StagedTags | null | undefined): Draft {
   const draft: Draft = {};
   for (const { key, field, numeric } of FIELDS) {
     draft[field] = tagText(tags?.[key], Boolean(numeric));
   }
   return draft;
+}
+
+/** `draft` with the words typed to search MusicBrainz, where they differ from `own`, what the search started from. */
+export function withSearch(draft: Draft, query: Query, own: Draft): Draft {
+  const typed = (["title", "artist", "album"] as const).filter(
+    (field) => query[field].trim() && query[field].trim() !== own[field]?.trim(),
+  );
+  return { ...draft, ...Object.fromEntries(typed.map((field) => [field, query[field].trim()])) };
 }
 
 /** A number field that is not a positive whole number. */
@@ -971,7 +980,7 @@ export function ReviewDialog({
     setSearched(false);
     const own = file.own_tags ?? file.tags;
     setQuery({ title: own?.title ?? "", artist: own?.artist ?? "", album: own?.album ?? "" });
-    setDraft(draftOf(file.tags ?? file.own_tags));
+    setDraft(tagsDraft(file.tags ?? file.own_tags));
   }, [file]);
 
   const invalidate = [["buffer"]];
@@ -1058,14 +1067,15 @@ export function ReviewDialog({
     });
   };
   const toManual = () => {
-    setDraft(draftOf(file?.tags ?? file?.own_tags));
+    const tags = tagsDraft(file?.tags ?? file?.own_tags);
+    setDraft(view === "search" ? withSearch(tags, query, tagsDraft(file?.own_tags ?? file?.tags)) : tags);
     setView("manual");
   };
   const acceptManual = () => {
     if (!file) {
       return;
     }
-    const set = draftChanges(draft, draftOf(file.tags ?? file.own_tags));
+    const set = draftChanges(draft, tagsDraft(file.tags ?? file.own_tags));
     categorize();
     const own = () => choose.mutate({ kind: "own" }, { onSuccess: () => next(file.id) });
     if (Object.keys(set).length > 0) {

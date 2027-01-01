@@ -41,7 +41,9 @@ import {
   releaseLine,
   rowKeys,
   tagText,
+  tagsDraft,
   useShortcuts,
+  withSearch,
 } from "./BufferReview";
 
 type Candidate = Schemas["ReviewCandidate"];
@@ -519,7 +521,16 @@ export function LibraryReviewDialog({
     });
   };
   const toManual = () => {
-    setDraft(draftOf(track));
+    const own = draftOf(track);
+    if (view === "search") {
+      setDraft(withSearch(own, query, own));
+    } else if (picked && preview.data) {
+      // The song picked from the search, with its fixes.
+      const fixed = Object.fromEntries(Object.entries(fixes).map(([field, value]) => [field, value ?? ""]));
+      setDraft({ ...tagsDraft(preview.data.applied), ...fixed });
+    } else {
+      setDraft(own);
+    }
     setView("manual");
   };
   const usePicked = (candidate: Candidate) => {

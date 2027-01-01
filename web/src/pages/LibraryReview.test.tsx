@@ -203,6 +203,31 @@ describe("LibraryReviewDialog", () => {
     expect(button(t("buffer.review.manual")).className).toContain("primary");
   });
 
+  it("fills the tags by hand with the words searched", async () => {
+    show(track({ identification: null, identification_candidates: [] } as never));
+    const typed = { [t("buffer.tag.title")]: "Real Hit", [t("buffer.review.albumOptional")]: " " };
+    for (const [name, value] of Object.entries(typed)) {
+      fireEvent.change(await screen.findByRole("textbox", { name }), { target: { value } });
+    }
+    fireEvent.click(button(t("buffer.review.manual")));
+    fireEvent.click(button(t("buffer.review.acceptTags")));
+    // The album left empty for the search is not removed from the track.
+    await waitFor(() =>
+      expect(bodies("POST /api/v1/tracks/tags")).toEqual([{ selection: { track_ids: [7] }, set: { title: "Real Hit" } }]),
+    );
+  });
+
+  it("fills the tags by hand with the song picked from the search, and its fixes", async () => {
+    const found = [{ ...candidate("live", "live"), editions: 1 }];
+    show(track({ identification: { status: "kept" }, identification_candidates: found } as never));
+    fireEvent.click(await screen.findByRole("button", { name: t("buffer.use") }));
+    fireEvent.change(await albumCell(), { target: { value: "Album, live" } });
+    fireEvent.blur(await albumCell());
+    press("m");
+    expect((screen.getByRole("combobox", { name: t("buffer.tag.album") }) as HTMLInputElement).value).toBe("Album, live");
+    expect((screen.getByRole("textbox", { name: t("buffer.tag.year") }) as HTMLInputElement).value).toBe("1980");
+  });
+
   it("uses a song found by a search", async () => {
     const found = [candidate("studio", "studio"), candidate("live", "live")].map((c) => ({ ...c, editions: 1 }));
     show(track({ identification: { status: "kept" }, identification_candidates: found } as never));
