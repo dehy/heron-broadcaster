@@ -532,7 +532,11 @@ export function LibraryReviewDialog({
       next();
     });
   };
+  const manualWaits = view === "match" && picked !== null && preview.isPending;
   const toManual = () => {
+    if (manualWaits) {
+      return;
+    }
     const song = picked ? preview.data?.applied : undefined;
     setDraft(manualDraft(draftOf(track), view, query, song, fixes));
     setView("manual");
@@ -543,7 +547,6 @@ export function LibraryReviewDialog({
   };
 
   const busy = taskId !== null || keep.isPending || !track;
-  const manualWaits = view === "match" && picked !== null && preview.isPending;
   const acceptBy: Record<View, (() => void) | undefined> = {
     match: acceptMatch,
     search: undefined,
@@ -560,7 +563,7 @@ export function LibraryReviewDialog({
           " ": () => playOrPause(audio.current),
           d: () => setConfirming(true),
           s: () => setView("search"),
-          m: manualWaits ? undefined : toManual,
+          m: toManual,
           a: acceptBy[view],
           ...(view === "search" ? rowKeys(albums.rows, usePicked) : {}),
         },
