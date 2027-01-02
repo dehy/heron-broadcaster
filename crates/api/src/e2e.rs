@@ -2154,6 +2154,33 @@ async fn queued_tracks_follow_the_library() {
     )
     .await;
 
+    // Tagged while it waits: it airs with its new tags.
+    sqlx::query("UPDATE tracks SET title = 'T', artist = 'A', album = 'B' WHERE id = ?")
+        .bind(track)
+        .execute(&station.db.pool)
+        .await
+        .unwrap();
+    eventually(
+        "the queued track to follow its tags",
+        Duration::from_secs(8),
+        || async {
+            let queue = admin.get("/queue").await;
+            queue
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|e| {
+                    let track = &e["track"];
+                    e["entry_id"] == entry
+                        && track["title"] == "T"
+                        && track["artist"] == "A"
+                        && track["album"] == "B"
+                })
+                .then_some(())
+        },
+    )
+    .await;
+
     // A waiting track whose file disappeared leaves the queue.
     let queue = admin.get("/queue").await;
     let gone = &queue[queue.as_array().unwrap().len() - 1];
