@@ -134,6 +134,9 @@ pub struct CoverCandidate {
     pub score: u8,
     /// The release's front cover (250 px) on the Cover Art Archive.
     pub thumbnail_url: String,
+    /// The size the cover would be fetched at, when the archive gave it.
+    pub width: Option<u32>,
+    pub height: Option<u32>,
 }
 
 /// An album whose search was unsure.
@@ -316,7 +319,8 @@ pub async fn track_cover(pool: &MySqlPool, track_id: u64) -> ApiResult<Option<Tr
 pub async fn track_candidates(pool: &MySqlPool, track_id: u64) -> ApiResult<Vec<CoverCandidate>> {
     Ok(sqlx::query_as(
         "SELECT c.id, c.release_id, c.title, c.artist, c.date, c.country,
-                CAST(c.score AS UNSIGNED) AS score, c.thumbnail_url
+                CAST(c.score AS UNSIGNED) AS score, c.thumbnail_url,
+                c.width, c.height
          FROM cover_candidates c JOIN tracks t ON t.album_key = c.album_key
          WHERE t.id = ? AND c.status = 'pending'
          ORDER BY c.score DESC, c.id",

@@ -24816,6 +24816,14 @@
               "null"
             ]
           },
+          "height": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
           "id": {
             "type": "integer",
             "format": "int64",
@@ -24839,6 +24847,15 @@
               "string",
               "null"
             ]
+          },
+          "width": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The size the cover would be fetched at, when the archive gave it.",
+            "minimum": 0
           }
         }
       },

@@ -225,7 +225,7 @@ An album looked up is not looked up again by itself (found, unsure, not found or
 
 With the library setting `fetch_covers` on, albums without a cover that were never looked up are looked up in the background, up to 30 a minute. It is off by default.
 
-The candidates' thumbnails are loaded by the browser from the Cover Art Archive (`coverartarchive.org`) on the review screen and the track page.
+Each candidate shows the size its cover would be fetched at, which the librarian reads from the first bytes of the original; none when the archive does not answer. The candidates' thumbnails are loaded by the browser from the Cover Art Archive (`coverartarchive.org`) on the review screen and the track page.
 
 ### The station logo
 

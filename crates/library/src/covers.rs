@@ -140,6 +140,15 @@ pub fn full_jpeg(bytes: Vec<u8>) -> Result<Vec<u8>, CoverError> {
     Ok(encoded)
 }
 
+/// The width and height of an image, from its first bytes; `None` while
+/// they do not say.
+pub fn size(start: &[u8]) -> Option<(u32, u32)> {
+    let reader = ImageReader::new(Cursor::new(start))
+        .with_guessed_format()
+        .ok()?;
+    reader.into_dimensions().ok()
+}
+
 /// Decodes a JPEG, PNG or WebP image, upright.
 fn decode(bytes: &[u8]) -> Result<DynamicImage, CoverError> {
     if bytes.len() > MAX_BYTES {
@@ -761,6 +770,9 @@ mod tests {
         let read = image::load_from_memory(&original).unwrap();
         assert_eq!(read.dimensions(), (1500, 1400));
         assert_eq!(full_jpeg(original.clone()).unwrap(), original);
+        // Its size is read from its start, before the rest has come.
+        assert_eq!(size(&original[..original.len() / 2]), Some((1500, 1400)));
+        assert_eq!(size(&original[..20]), None);
         assert!(matches!(
             full_jpeg(b"%PDF-1.7".to_vec()),
             Err(CoverError::Unsupported | CoverError::Decode(_))
