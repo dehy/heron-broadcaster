@@ -8040,6 +8040,10 @@ export interface components {
         } | {
             /** @enum {string} */
             kind: "own";
+            /** @description As `set` of `POST /staging/files/tags`. */
+            set?: {
+                [key: string]: string | null;
+            };
         } | {
             album?: string | null;
             artist: string;

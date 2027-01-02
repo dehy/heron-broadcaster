@@ -301,10 +301,44 @@ describe("ReviewDialog", () => {
     fireEvent.change(year, { target: { value: "1997" } });
     press("a");
     await waitFor(() => expect(onClose).toHaveBeenCalled());
-    expect(bodies("POST /api/v1/staging/files/tags")).toEqual([
-      { file_ids: [1], set: { title: "Hunter", artist: "Björk", year: "1997", track: "1" } },
+    expect(bodies("POST /api/v1/staging/files/{id}/choice")).toEqual([
+      { kind: "own", set: { title: "Hunter", artist: "Björk", year: "1997", track: "1" } },
     ]);
-    expect(bodies("POST /api/v1/staging/files/{id}/choice")).toEqual([{ kind: "own" }]);
+  });
+
+  it("fills the tags by hand with the words searched", () => {
+    review([staged(1)]);
+    press("s");
+    fireEvent.change(screen.getByRole("textbox", { name: t("buffer.tag.artist") }), { target: { value: "Somebody" } });
+    fireEvent.click(button(t("buffer.review.manual")));
+    expect((screen.getByRole("combobox", { name: t("buffer.tag.artist") }) as HTMLInputElement).value).toBe("Somebody");
+  });
+
+  it("does not take an album's MusicBrainz address for its name", () => {
+    const mbid = "1f0a1b6c-5ad5-4c1c-9d4c-0a2c5e6f7a8b";
+    for (const id of [
+      mbid,
+      `https://musicbrainz.org/release/${mbid}`,
+      `https://mirror.example/release-group/${mbid}/?tab=x#top`,
+      `release/${mbid}`,
+    ]) {
+      review([staged(1)]);
+      press("s");
+      fireEvent.change(screen.getByRole("textbox", { name: t("buffer.review.albumOptional") }), { target: { value: id } });
+      fireEvent.click(button(t("buffer.review.manual")));
+      expect((screen.getByRole("combobox", { name: t("buffer.tag.album") }) as HTMLInputElement).value).toBe("Album");
+      cleanup();
+    }
+  });
+
+  it("keeps the tags shown that the release gave, when they are accepted by hand", async () => {
+    const onClose = review([staged(1, { tags: { ...TAGS, title: "Real Hit" }, own_tags: TAGS })]);
+    press("m");
+    press("a");
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    // In one request: a wrong tag leaves the file to review.
+    expect(bodies("POST /api/v1/staging/files/{id}/choice")).toEqual([{ kind: "own", set: { title: "Real Hit" } }]);
+    expect(sent("POST /api/v1/staging/files/tags")).toEqual([]);
   });
 
   it("discards a copy of a track of the library, once asked again", async () => {
@@ -335,7 +369,7 @@ describe("ReviewDialog", () => {
     fireEvent.change(select, { target: { value: "4" } });
     fireEvent.click(button(t("buffer.review.manual")));
     fireEvent.click(button(t("buffer.review.acceptTags")));
-    await waitFor(() => expect(bodies("POST /api/v1/staging/files/{id}/choice")).toEqual([{ kind: "own" }]));
+    await waitFor(() => expect(bodies("POST /api/v1/staging/files/{id}/choice")).toEqual([{ kind: "own", set: {} }]));
     expect(bodies("POST /api/v1/staging/files/preparation")).toEqual([
       { file_ids: [1], remove_categories: [], add_categories: [{ category_id: 4, weight: 1 }] },
       { file_ids: [1], add_categories: [{ category_id: 4, weight: 1 }] },

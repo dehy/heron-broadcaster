@@ -24373,7 +24373,7 @@
           },
           {
             "type": "object",
-            "description": "Keep the file's own tags.",
+            "description": "Keep the file's own tags, with these edits on top of those made before.",
             "required": [
               "kind"
             ],
@@ -24383,6 +24383,19 @@
                 "enum": [
                   "own"
                 ]
+              },
+              "set": {
+                "type": "object",
+                "description": "As `set` of `POST /staging/files/tags`.",
+                "additionalProperties": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "propertyNames": {
+                  "type": "string"
+                }
               }
             }
           },
