@@ -10,7 +10,7 @@
 //! - Before an exact time, calculates again when the queue changes where it
 //!   ends, and replaces the picks it queued from the fill kept.
 //! - Follows the library: queued tracks whose file the librarian moved, or
-//!   whose cue points were changed, are updated; tracks whose file
+//!   whose tags or cue points were changed, are updated; tracks whose file
 //!   disappeared are taken out of the queue.
 //!
 //! The engine holds the queue: when the API is down it plays what it has.
@@ -1635,8 +1635,8 @@ impl QueueManager {
         Ok(())
     }
 
-    /// Updates queued tracks whose file moved, and takes out those whose
-    /// file is gone.
+    /// Updates queued tracks whose file moved or whose tags changed, and
+    /// takes out those whose file is gone.
     async fn follow_library(&self, state: &PlayerState) -> ApiResult<()> {
         let ids: Vec<u64> = state
             .waiting()
@@ -1653,6 +1653,9 @@ impl QueueManager {
                 // 0 and 0: the whole file, whose length the engine finds out.
                 let whole = playout.cue_in_ms == 0 && playout.cue_out_ms == 0;
                 row.path == entry.track.path
+                    && row.title == entry.track.title
+                    && row.artist == entry.track.artist
+                    && row.album == entry.track.album
                     && row.intro_ms == entry.track.intro_ms
                     && row.over_intro == entry.track.over_intro
                     && (whole
@@ -1674,7 +1677,7 @@ impl QueueManager {
                             entry = entry.entry_id,
                             from = %entry.track.path,
                             to = %row.path,
-                            "queued track updated: moved, or its cue points or intro changed"
+                            "queued track updated: moved, or its tags, cue points or intro changed"
                         ),
                         // It started meanwhile, or was removed.
                         Err(ApiError::Invalid(_) | ApiError::NotFound(_)) => {}
